@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0d1015"/>
+  <rect x="34" y="34" width="444" height="444" rx="88" fill="#151a23" stroke="#283244" stroke-width="10"/>
+  <!-- Viewfinder corner brackets -->
+  <path d="M108 168 V116 H160" fill="none" stroke="#f59e0b" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M404 168 V116 H352" fill="none" stroke="#f59e0b" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M108 344 V396 H160" fill="none" stroke="#f59e0b" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M404 344 V396 H352" fill="none" stroke="#f59e0b" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Lens ring -->
+  <circle cx="256" cy="256" r="108" fill="#0d1015" stroke="#f3f6fb" stroke-width="16"/>
+  <circle cx="256" cy="256" r="68" fill="none" stroke="#f59e0b" stroke-width="12" stroke-dasharray="36 18"/>
+  <!-- Center focus dot -->
+  <circle cx="256" cy="256" r="18" fill="#f59e0b"/>
+</svg>

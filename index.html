@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1015">
+  <meta name="description" content="Sony a7C II + Tamron 35-100mm F/2.8 현장 촬영 도우미 (오프라인 PWA)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="카메라 도우미">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <title>카메라 현장 도우미 — a7C II · 35-100 F/2.8</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <button type="button" class="brand-btn" id="btn-home" aria-label="상황 고르기로 이동">
+      <img src="icon.svg" alt="" class="brand-icon" width="28" height="28">
+      <span class="brand-text">
+        <span class="brand-title">카메라 현장 도우미</span>
+        <span class="brand-sub" id="header-gear-sub">a7C II · 35-100 F/2.8</span>
+      </span>
+    </button>
+    <button type="button" class="home-pill" id="btn-home-pill" hidden>상황 고르기</button>
+  </header>
+
+  <main class="app-main" id="app-main">
+    <!-- 첫 화면: 상황 고르기 -->
+    <section class="view active" id="view-home" aria-label="상황 고르기">
+      <div class="hero-intro">
+        <h1>지금 어떤 상황인가요?</h1>
+        <p class="muted">상황을 누르면 2번 안에 바로 답이 나옵니다.</p>
+      </div>
+
+      <div class="situation-list">
+        <button type="button" class="situation-card accent-amber" data-goto="tab-a">
+          <span class="sit-badge">A</span>
+          <span class="sit-body">
+            <strong class="sit-title">하늘이 날아가거나 인물이 어두워요</strong>
+            <span class="sit-desc">하늘 vs 인물 노출 판정 · 지브라/측광 · 해결 순서</span>
+          </span>
+          <span class="sit-arrow" aria-hidden="true">›</span>
+        </button>
+
+        <button type="button" class="situation-card accent-green" data-goto="tab-b">
+          <span class="sit-badge">B</span>
+          <span class="sit-body">
+            <strong class="sit-title">인물 + 배경 둘 다 선명하게 찍고 싶어요</strong>
+            <span class="sit-desc">초점 맞출 거리 · 필요 조리개 · 회절/최소거리 경고</span>
+          </span>
+          <span class="sit-arrow" aria-hidden="true">›</span>
+        </button>
+
+        <button type="button" class="situation-card accent-blue" data-goto="tab-c">
+          <span class="sit-badge">C</span>
+          <span class="sit-body">
+            <strong class="sit-title">영상 24p · 1/50 고정, ND·ISO 맞추기</strong>
+            <span class="sit-desc">180° 셔터 · 필요 ND 필터(67mm) · S-Log3 대응</span>
+          </span>
+          <span class="sit-arrow" aria-hidden="true">›</span>
+        </button>
+      </div>
+
+      <div class="quick-grid">
+        <button type="button" class="quick-card" data-goto="tab-d">
+          <span class="quick-code">D</span>
+          <strong>기본 계산기</strong>
+          <span class="muted small">노출(EV) · 심도 · 화각</span>
+        </button>
+        <button type="button" class="quick-card" data-goto="tab-e">
+          <span class="quick-code">E</span>
+          <strong>내 장비 스펙</strong>
+          <span class="muted small">a7C II · Tamron 35-100</span>
+        </button>
+      </div>
+
+      <p class="offline-note">100% 오프라인 동작 · 외부 전송/추적 없음 · 내 장비 한계 자동 경고</p>
+    </section>
+
+    <!-- A. 하늘 vs 인물 -->
+    <section class="view" id="view-tab-a" aria-label="하늘 대 인물 노출 도우미">
+      <div class="sticky-answer" id="a-sticky" aria-live="polite"></div>
+      <div class="result-card" id="a-result"></div>
+
+      <div class="panel">
+        <div class="field-group">
+          <label class="field-label">촬영 방식</label>
+          <div class="seg-control" id="a-mode-group" role="radiogroup" aria-label="촬영 방식">
+            <button type="button" class="seg-btn" data-mode="photo_raw">사진 RAW</button>
+            <button type="button" class="seg-btn" data-mode="video_std">영상 표준</button>
+            <button type="button" class="seg-btn" data-mode="video_slog3">S-Log3</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">상황 프리셋 (1탭)</label>
+          <div class="chip-wrap" id="a-preset-chips"></div>
+        </div>
+
+        <div class="field-group">
+          <div class="field-head">
+            <label class="field-label" for="a-diff-range">하늘이 인물보다 몇 스톱 밝은지</label>
+            <span class="field-value" id="a-diff-display">+5.5 스톱</span>
+          </div>
+          <div class="stepper-row">
+            <button type="button" class="step-btn" id="a-diff-minus" aria-label="0.5스톱 줄이기">−0.5</button>
+            <input type="range" id="a-diff-range" min="0" max="10" step="0.5" value="5.5">
+            <button type="button" class="step-btn" id="a-diff-plus" aria-label="0.5스톱 늘리기">+0.5</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" id="a-camera-panel"></div>
+      <div class="panel" id="a-solutions-panel"></div>
+    </section>
+
+    <!-- B. 둘 다 선명 -->
+    <section class="view" id="view-tab-b" aria-label="둘 다 선명 심도 풀이">
+      <div class="sticky-answer" id="b-sticky" aria-live="polite"></div>
+      <div class="result-card" id="b-result"></div>
+
+      <div class="panel">
+        <div class="field-group">
+          <label class="field-label">센서 영역 (크롭 시 유효 CoC 자동 반영)</label>
+          <div class="seg-control" id="b-crop-group" role="radiogroup" aria-label="센서 영역"></div>
+        </div>
+
+        <div class="field-group">
+          <div class="field-head">
+            <label class="field-label" for="b-focal-range" id="b-focal-label">초점거리</label>
+            <span class="field-value" id="b-focal-display">35 mm</span>
+          </div>
+          <div class="chip-wrap" id="b-focal-chips"></div>
+          <input type="range" id="b-focal-range" min="35" max="100" step="1" value="35">
+          <div class="hint-line" id="b-min-focus-hint"></div>
+        </div>
+
+        <div class="field-group">
+          <div class="field-head">
+            <label class="field-label" for="b-subject-input">인물(가까운 점) 거리</label>
+            <span class="field-value" id="b-subject-display">2.0 m</span>
+          </div>
+          <div class="chip-wrap" id="b-subject-chips">
+            <button type="button" class="chip" data-val="1">1m</button>
+            <button type="button" class="chip" data-val="1.5">1.5m</button>
+            <button type="button" class="chip" data-val="2">2m</button>
+            <button type="button" class="chip" data-val="3">3m</button>
+            <button type="button" class="chip" data-val="5">5m</button>
+          </div>
+          <div class="stepper-row">
+            <button type="button" class="step-btn" id="b-sub-minus" aria-label="인물 거리 줄이기">−0.5m</button>
+            <input type="number" id="b-subject-input" min="0.1" max="200" step="0.1" value="2" inputmode="decimal">
+            <button type="button" class="step-btn" id="b-sub-plus" aria-label="인물 거리 늘리기">+0.5m</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <div class="field-head">
+            <label class="field-label" for="b-bg-input">배경(먼 점) 거리</label>
+            <span class="field-value" id="b-bg-display">10.0 m</span>
+          </div>
+          <div class="chip-wrap" id="b-bg-chips">
+            <button type="button" class="chip" data-val="5">5m</button>
+            <button type="button" class="chip" data-val="10">10m</button>
+            <button type="button" class="chip" data-val="20">20m</button>
+            <button type="button" class="chip" data-val="50">50m</button>
+            <button type="button" class="chip" data-val="inf">무한대 ∞</button>
+          </div>
+          <div class="stepper-row" id="b-bg-stepper">
+            <button type="button" class="step-btn" id="b-bg-minus" aria-label="배경 거리 줄이기">−1m</button>
+            <input type="number" id="b-bg-input" min="0.5" max="1000" step="0.5" value="10" inputmode="decimal">
+            <button type="button" class="step-btn" id="b-bg-plus" aria-label="배경 거리 늘리기">+1m</button>
+          </div>
+        </div>
+
+        <details class="compact-details">
+          <summary>착란원 (CoC) 설정 — 현재 <span id="b-coc-summary">0.030mm</span></summary>
+          <div class="field-group inner-group">
+            <div class="chip-wrap" id="b-coc-chips">
+              <button type="button" class="chip" data-val="0.03">0.030mm (풀폭 표준)</button>
+              <button type="button" class="chip" data-val="0.02">0.020mm (엄격)</button>
+              <button type="button" class="chip" data-val="0.015">0.015mm (33MP 확대)</button>
+            </div>
+            <input type="number" id="b-coc-input" min="0.005" max="0.06" step="0.001" value="0.03" inputmode="decimal" aria-label="착란원 직접 입력">
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- C. 영상 셔터 고정 -->
+    <section class="view" id="view-tab-c" aria-label="영상 셔터 고정 도우미">
+      <div class="sticky-answer" id="c-sticky" aria-live="polite"></div>
+      <div class="result-card" id="c-result"></div>
+
+      <div class="panel">
+        <div class="field-group">
+          <label class="field-label">프레임레이트</label>
+          <div class="chip-wrap" id="c-fps-chips"></div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">색 방식 (최소 ISO)</label>
+          <div class="seg-control" id="c-profile-group"></div>
+        </div>
+
+        <div class="field-group">
+          <div class="field-head">
+            <label class="field-label" for="c-aperture-select">원하는 조리개 (배경 흐림)</label>
+            <span class="field-value" id="c-aperture-display">f/2.8</span>
+          </div>
+          <div class="chip-wrap" id="c-aperture-chips">
+            <button type="button" class="chip" data-val="2.8">f/2.8</button>
+            <button type="button" class="chip" data-val="4">f/4</button>
+            <button type="button" class="chip" data-val="5.6">f/5.6</button>
+            <button type="button" class="chip" data-val="8">f/8</button>
+            <button type="button" class="chip" data-val="11">f/11</button>
+          </div>
+          <select id="c-aperture-select" class="select-input" aria-label="조리개 미세 선택"></select>
+        </div>
+
+        <div class="field-group">
+          <div class="field-head">
+            <label class="field-label" for="c-ev-range">장면 밝기 (EV100)</label>
+            <span class="field-value" id="c-ev-display">EV 15.0</span>
+          </div>
+          <div class="chip-wrap" id="c-ev-chips"></div>
+          <div class="stepper-row">
+            <button type="button" class="step-btn" id="c-ev-minus" aria-label="EV 0.5 낮추기">−0.5</button>
+            <input type="range" id="c-ev-range" min="0" max="17" step="0.5" value="15">
+            <button type="button" class="step-btn" id="c-ev-plus" aria-label="EV 0.5 높이기">+0.5</button>
+          </div>
+        </div>
+
+        <details class="compact-details">
+          <summary>셔터 규칙 · 보유 ND 대안 설정</summary>
+          <div class="field-group inner-group">
+            <label class="field-label">셔터 규칙</label>
+            <div class="seg-control" id="c-shutter-rule-group">
+              <button type="button" class="seg-btn" data-val="180">180° 자동</button>
+              <button type="button" class="seg-btn" data-val="custom">직접 선택</button>
+            </div>
+            <select id="c-shutter-custom" class="select-input" hidden aria-label="셔터 속도 직접 선택"></select>
+          </div>
+          <div class="field-group inner-group">
+            <label class="field-label" for="c-avail-nd">지금 가진 ND 필터 (부족할 때 조리개 대안 계산)</label>
+            <select id="c-avail-nd" class="select-input"></select>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- D. 기본 계산기 -->
+    <section class="view" id="view-tab-d" aria-label="기본 계산기">
+      <div class="seg-control subtab-bar" id="d-subtab-bar">
+        <button type="button" class="seg-btn" data-sub="exp">노출 · EV</button>
+        <button type="button" class="seg-btn" data-sub="dof">심도</button>
+        <button type="button" class="seg-btn" data-sub="fov">화각</button>
+      </div>
+
+      <!-- D1. 노출 -->
+      <div class="subview" id="d-sub-exp">
+        <div class="sticky-answer" id="d-exp-sticky" aria-live="polite"></div>
+        <div class="result-card" id="d-exp-result"></div>
+        <div class="panel">
+          <div class="field-group">
+            <label class="field-label">촬영 모드 (카메라 한계 자동 적용)</label>
+            <div class="seg-control" id="d-exp-mode">
+              <button type="button" class="seg-btn" data-val="photo_mech">사진 기계식</button>
+              <button type="button" class="seg-btn" data-val="photo_elec">사진 전자식</button>
+              <button type="button" class="seg-btn" data-val="movie">영상</button>
+            </div>
+          </div>
+
+          <div id="d-exp-movie-opts" hidden>
+            <div class="field-group">
+              <label class="field-label">영상 색 방식 (최소 ISO 경고 반영)</label>
+              <div class="seg-control" id="d-exp-profile"></div>
+            </div>
+            <div class="field-group">
+              <label class="field-label">영상 프레임레이트 (1/fps 셔터 경고 반영)</label>
+              <div class="chip-wrap" id="d-exp-fps"></div>
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label">구할 값 선택</label>
+            <div class="seg-control" id="d-exp-solvefor">
+              <button type="button" class="seg-btn" data-val="ev">EV</button>
+              <button type="button" class="seg-btn" data-val="aperture">조리개</button>
+              <button type="button" class="seg-btn" data-val="shutter">셔터</button>
+              <button type="button" class="seg-btn" data-val="iso">ISO</button>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field-group" id="d-wrap-ev">
+              <label class="field-label" for="d-exp-ev">장면 EV100</label>
+              <input type="number" id="d-exp-ev" min="-4" max="20" step="0.5" value="15" inputmode="decimal">
+            </div>
+            <div class="field-group" id="d-wrap-aperture">
+              <label class="field-label" for="d-exp-aperture">조리개 (f/)</label>
+              <select id="d-exp-aperture" class="select-input"></select>
+            </div>
+            <div class="field-group" id="d-wrap-shutter">
+              <label class="field-label" for="d-exp-shutter">셔터 속도</label>
+              <select id="d-exp-shutter" class="select-input"></select>
+            </div>
+            <div class="field-group" id="d-wrap-iso">
+              <label class="field-label" for="d-exp-iso">ISO</label>
+              <select id="d-exp-iso" class="select-input"></select>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="d-exp-nd">ND 필터</label>
+            <select id="d-exp-nd" class="select-input"></select>
+          </div>
+        </div>
+      </div>
+
+      <!-- D2. 심도 -->
+      <div class="subview" id="d-sub-dof" hidden>
+        <div class="sticky-answer" id="d-dof-sticky" aria-live="polite"></div>
+        <div class="result-card" id="d-dof-result"></div>
+        <div class="panel">
+          <div class="field-group">
+            <label class="field-label">센서 영역 (크롭 시 유효 CoC 자동 반영)</label>
+            <div class="seg-control" id="d-dof-crop-group"></div>
+          </div>
+          <div class="field-group">
+            <div class="field-head">
+              <label class="field-label" for="d-dof-focal">초점거리</label>
+              <span class="field-value" id="d-dof-focal-val">35 mm</span>
+            </div>
+            <div class="chip-wrap" id="d-dof-focal-chips"></div>
+            <input type="range" id="d-dof-focal" min="35" max="100" step="1" value="35">
+            <div class="hint-line" id="d-dof-min-focus-hint"></div>
+          </div>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label class="field-label" for="d-dof-aperture">조리개</label>
+              <select id="d-dof-aperture" class="select-input"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="d-dof-dist">초점 거리 (m)</label>
+              <input type="number" id="d-dof-dist" min="0.1" max="500" step="0.1" value="2" inputmode="decimal">
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="d-dof-coc">기본 착란원 CoC (mm)</label>
+            <input type="number" id="d-dof-coc" min="0.005" max="0.06" step="0.001" value="0.03" inputmode="decimal">
+          </div>
+        </div>
+      </div>
+
+      <!-- D3. 화각 -->
+      <div class="subview" id="d-sub-fov" hidden>
+        <div class="sticky-answer" id="d-fov-sticky" aria-live="polite"></div>
+        <div class="result-card" id="d-fov-result"></div>
+        <div class="panel">
+          <div class="field-group">
+            <label class="field-label">센서 / 촬영 모드 (사진 3:2 · 영상 16:9)</label>
+            <div class="chip-wrap" id="d-fov-mode"></div>
+          </div>
+          <div class="field-group">
+            <div class="field-head">
+              <label class="field-label" for="d-fov-focal">초점거리</label>
+              <span class="field-value" id="d-fov-focal-val">35 mm</span>
+            </div>
+            <div class="chip-wrap" id="d-fov-focal-chips"></div>
+            <input type="range" id="d-fov-focal" min="35" max="100" step="1" value="35">
+            <div class="hint-line" id="d-fov-min-focus-hint"></div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="d-fov-dist">피사체 거리 (m) — 찍히는 폭·높이 계산</label>
+            <div class="stepper-row">
+              <button type="button" class="step-btn" id="d-fov-minus">−1m</button>
+              <input type="number" id="d-fov-dist" min="0.2" max="500" step="0.5" value="3" inputmode="decimal">
+              <button type="button" class="step-btn" id="d-fov-plus">+1m</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- E. 내 장비 -->
+    <section class="view" id="view-tab-e" aria-label="내 장비 스펙">
+      <div id="e-gear-content"></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="주요 탭">
+    <button type="button" class="nav-btn" data-tab="tab-a">
+      <span class="nav-code">A</span>
+      <span class="nav-label">하늘·인물</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="tab-b">
+      <span class="nav-code">B</span>
+      <span class="nav-label">둘다선명</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="tab-c">
+      <span class="nav-code">C</span>
+      <span class="nav-label">24p·ND</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="tab-d">
+      <span class="nav-code">D</span>
+      <span class="nav-label">계산기</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="tab-e">
+      <span class="nav-code">E</span>
+      <span class="nav-label">내 장비</span>
+    </button>
+  </nav>
+
+  <script src="calc.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
