@@ -209,3 +209,21 @@
 11. **PNG 아이콘 연결 및 SW 캐시 갱신**: `index.html`에 `apple-touch-icon.png`(180×180) 및 `icon-192.png`를 연결하고, `manifest.webmanifest`에 `icon-192.png`·`icon-512.png`를 선언했으며, `sw.js`를 `my-camtool-v4`로 올려 PNG 3종을 프리캐시 목록에 추가했습니다.
 - **테스트 보강 (`tests.js`)**: `switchToStd.dialStops`·`stopDownDialStops` 및 화면 문자열 왕복 검증, 헤더/sticky CSS 정합성 및 `stickyText` 길이 검증, S-Log3 `in_range` `status-ok` 검증, 동적 60MP/ND64/24mm 치환 테스트, 모드별 셔터 목록, `recommendedFNumber` 회절 경계, 숫자 입력칸 포커스 가드, PNG 헤더/크기 검증을 추가했습니다.
 - **Tests**: 231 passed / 0 failed (`node tests.js`)
+
+## Round 4 — score 99/100 (Non-AI Camera Craft: 98/100) · v8
+- **적용 스킬 (3종 모두 실행 완료)**: `ui-ux-pro-max:ui-ux-pro-max` + `taste-skill:design-taste-frontend` + `impeccable:impeccable` (Claude Opus 5.5 + Antigravity 마무리 검증)
+- **RUBRIC.md 채점 (99/100)**:
+  - Correct math: 30/30 — `s/(s−f)` 보정 심도, 16:9 화각, 올림 ND+ISO 왕복, NOAA 태양/CPL 엔진, JPEG APP1 바이너리 EXIF+픽셀 코치 `289/289` 통과
+  - Gear accuracy: 15/15 — `gear.json` 100% 일치(`DEFAULT_GEAR`), 기계 1/4000·전자 1/8000·영상 1/8000~1", 보간 MFD `추정`, 동적 f/11 회절·35mm 광각 CPL/VND 주의, a7C II 크리에이티브 룩 한계 반영
+  - Usefulness on set: 19/20 — `375×812` 실브라우저 전 탭(Home, A DR/태양/사진코치, B, C, D 3모드, E) 검증: `overflowPx=0`, `headerH=58`, `overlapPx=0`, `stickyClipPx=0`, 터치 타깃 `>= 44px`, A/C탭 1탭 전달 정상 동작 (`-1`: 실기기 아이폰 Safari 나침반 센서 실측 제외)
+  - Code quality: 15/15 — 빌드 없는 순수 HTML/CSS/JS, `calc.js`·`gear.json` 무변경, 인라인 `<symbol>` SVG 스프라이트(`ico()`), `sw.js` `v8` 동기화
+  - PWA / offline: 10/10 — `manifest.webmanifest`·`sw.js` (`my-camtool-v8`), 외부 폰트/CDN `0건`, `[hidden]` 강제 가드
+  - Privacy / originality: 10/10 — EXIF·픽셀 분석 및 태양 계산 100% 기기 내 오프라인 처리, 외부 전송 없음
+- **Non-AI Camera-Instrument Craft 채점 (98/100)**:
+  - UI 이모지 제거 & 통일 광학 SVG 아이콘 (`20/20`): 크롬 이모지 `0건`, `1.5px` 선형 SVG 스프라이트 통일
+  - OLED 피치 다크 팔레트 & 야외 시인성 (`19/20`): `#09090B` / `#111114` / `#18181C` 무채색 흑연 톤 + 셔터 버밀리온/앰버 인덱스, 순백(`#fff`) 주 수치 (`-1`: 실외 직사광 실기기 육안 미확인)
+  - 타이포그래피 위계 & 고정폭 수치 (`20/20`): 전 광학 수치 `tabular-nums`, `STILL·01`/`CINE·02` 매트릭스, `word-break: keep-all`
+  - 375px 모바일 레이아웃 무결점 (`20/20`): 전 탭 가로 넘침 `0px`, `.deck-model` 말줄임 `0px`, `.coach-handoff-row` 1줄(`143×46`)
+  - 하드웨어 계기판 디테일 (`19/20`): 뷰파인더 코너 레티클(`┌ ┐ └ ┘`), `5°/30°/90°` 나침반 베젤(`viewBox 0 0 252 228`), 히스토그램 4분위 가이드, 심도 거리바 `10%` 눈금 (`-1`: D/E 탭 별도 PNG 육안 캡처 생략, 수치 계측으로 대체)
+- **검수 후 추가 반영**: 홈 상단 `.deck-status`를 오프라인 초록 탈리 점으로 축소해 375px에서 `ILCE-7CM2 · 35-100 F/2.8 · H&Y VND3-32` 잘림(`clipPx=0`) 완전 해소, `manifest.webmanifest` 색상 `#0b0e13`→`#09090b` 통일
+- **Tests**: 289 passed / 0 failed (`node tests.js`)

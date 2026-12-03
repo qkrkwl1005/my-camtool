@@ -168,12 +168,26 @@
     return 'f/' + s.replace(/\.0$/, '');
   }
 
+  // Inline optical icon from the in-document <symbol> set (index.html). No external assets.
+  function ico(name, extraCls) {
+    return '<svg class="ico' + (extraCls ? ' ' + extraCls : '') + '" aria-hidden="true" focusable="false"><use href="#i-' + name + '"/></svg>';
+  }
+
+  function alertHtml(cls, text) {
+    var glyph = cls === 'alert-err' ? 'err' : (cls === 'alert-info' ? 'info' : 'warn');
+    return '<div class="alert-item ' + cls + '"><span class="alert-ico">' + ico(glyph) + '</span><span class="alert-text">' + text + '</span></div>';
+  }
+
+  function setCompassBtnLabel(btn, on) {
+    if (!btn) return;
+    btn.innerHTML = ico('compass') + '<span>' + (on ? '나침반 켜짐' : '나침반 켜기') + '</span>';
+  }
+
   function renderWarnings(warnings) {
     if (!warnings || !warnings.length) return '';
     return '<div class="alert-list">' + warnings.map(function (w) {
       var cls = w.level === 'error' ? 'alert-err' : (w.level === 'info' ? 'alert-info' : 'alert-warn');
-      var icon = w.level === 'error' ? '⛔ ' : (w.level === 'info' ? 'ℹ️ ' : '⚠️ ');
-      return '<div class="alert-item ' + cls + '">' + icon + esc(w.message) + '</div>';
+      return alertHtml(cls, esc(w.message));
     }).join('') + '</div>';
   }
 
@@ -222,7 +236,7 @@
     var btn = $('a-sun-compass-btn');
     if (btn) {
       btn.classList.remove('active');
-      btn.textContent = '🧭 나침반 켜기';
+      setCompassBtnLabel(btn, false);
     }
   }
 
@@ -239,7 +253,7 @@
       var btn = $('a-sun-compass-btn');
       if (btn) {
         btn.classList.add('active');
-        btn.textContent = '🧭 나침반 켜짐';
+        setCompassBtnLabel(btn, true);
       }
       if (statusEl) statusEl.textContent = '폰을 돌리면 내 방향과 CPL 최적 각도가 실시간 표시됩니다.';
 
@@ -396,14 +410,15 @@
     var coc15Chip = $('b-coc-chips').querySelector('[data-val="0.015"]');
     if (coc15Chip) coc15Chip.textContent = '0.015mm (' + Calc.cameraMegapixels(GEAR) + 'MP 확대)';
 
-    $('home-preset-grid').innerHTML = Calc.HOME_PRESETS.map(function (p) {
-      var mediaCls = p.media === 'photo' ? 'preset-tag-photo' : 'preset-tag-video';
-      return '<button type="button" class="preset-card" data-preset-id="' + esc(p.id) + '">' +
-        '<div class="preset-badges">' +
-          '<span class="preset-tag preset-tag-cat">' + esc(p.category) + '</span>' +
-          '<span class="preset-tag ' + mediaCls + '">' + esc(p.mediaLabel) + '</span>' +
-        '</div>' +
-        '<strong class="preset-title">' + esc(p.title) + '</strong>' +
+    $('home-preset-grid').innerHTML = Calc.HOME_PRESETS.map(function (p, idx) {
+      var isVideo = p.media !== 'photo';
+      var code = (isVideo ? 'CINE' : 'STILL') + ' · ' + (idx + 1 < 10 ? '0' : '') + (idx + 1);
+      return '<button type="button" class="preset-card ' + (isVideo ? 'is-video' : 'is-photo') + '" data-preset-id="' + esc(p.id) + '" aria-label="' + esc(p.mediaLabel + ' 프리셋 ' + (idx + 1) + ': ' + p.title) + '">' +
+        '<span class="preset-head" aria-hidden="true">' +
+          '<span class="preset-code">' + code + '</span>' +
+          '<span class="preset-cat">' + esc(p.category) + '</span>' +
+        '</span>' +
+        '<strong class="preset-title">' + esc(p.title).replace(/-/g, '\u2011') + '</strong>' +
         '<span class="preset-desc">' + esc(p.desc) + '</span>' +
       '</button>';
     }).join('');
@@ -656,7 +671,7 @@
         return '<span class="exif-chip">' + esc(c) + '</span>';
       }).join('') + '</div>';
     } else {
-      exifChipsHtml = '<div class="alert-list"><div class="alert-item alert-info">ℹ️ EXIF 노출값이 없는 파일입니다. 아래 수동 노출 입력 칸에 값을 넣으면 정확한 EV와 셔터/VND까지 계산합니다.</div></div>';
+      exifChipsHtml = '<div class="alert-list">' + alertHtml('alert-info', 'EXIF 노출값이 없는 파일입니다. 아래 수동 노출 입력 칸에 값을 넣으면 정확한 EV와 셔터/VND까지 계산합니다.') + '</div>';
     }
 
     var histHtml = '<div class="hist-box">' +
@@ -680,7 +695,7 @@
       : '<p class="sol-detail" style="margin-top:6px">' + esc(cl.baseLook.id) + ' 기본 수치 유지 (지금 빛의 대비·톤이 안정적입니다).</p>';
 
     var photoSecHtml = '<div class="coach-section">' +
-      '<h3 class="coach-section-title">📸 최고 사진 세팅 추천</h3>';
+      '<h3 class="coach-section-title">' + ico('frame') + '최고 사진 세팅 추천</h3>';
     if (rec.photoRec.available) {
       photoSecHtml += '<div class="metric-grid cols-3" style="margin-top:6px">' +
         '<div class="metric-box"><span class="metric-label">조리개</span><span class="metric-val">' + fmtF(rec.photoRec.fNumber) + '</span><span class="metric-sub">' + esc(s.coachGoal === 'landscape' ? '선예도 구간' : (s.coachGoal === 'portrait' ? '인물 배경흐림' : '장면 맞춤')) + '</span></div>' +
@@ -699,7 +714,7 @@
     '</div>';
 
     var videoSecHtml = '<div class="coach-section coach-section-video">' +
-      '<h3 class="coach-section-title">🎬 같은 장소 최고 영상 세팅 (' + s.coachVideoFps + 'p)</h3>';
+      '<h3 class="coach-section-title">' + ico('cine') + '같은 장소 최고 영상 세팅 (' + s.coachVideoFps + 'p)</h3>';
     if (rec.videoRec.available) {
       var vd = rec.videoRec.display;
       var vs = rec.videoRec.solve;
@@ -710,8 +725,12 @@
           '<div class="metric-box"><span class="metric-label">H&amp;Y VND 다이얼</span><span class="metric-val" style="font-size:17px">' + esc(vd.vndVal) + '</span><span class="metric-sub">' + esc(vd.vndSub) + '</span></div>' +
           '<div class="metric-box"><span class="metric-label">영상 ISO · 조리개</span><span class="metric-val" style="font-size:17px">' + esc(vd.isoValText) + '</span><span class="metric-sub">' + esc(vd.isoSub) + '</span></div>' +
         '</div>' +
-        (vd.m2Desc ? '<div class="hint-line" style="margin-top:6px;color:var(--blue)">💡 ' + esc(vd.m2Desc) + '</div>' : '') +
-        (vd.wideAngleCaution ? '<div class="hint-line" style="margin-top:4px">ℹ️ ' + esc(vd.wideAngleCaution) + '</div>' : '') +
+        ((vd.m2Desc || vd.wideAngleCaution)
+          ? '<div class="alert-list">' +
+              (vd.m2Desc ? alertHtml('alert-info', esc(vd.m2Desc)) : '') +
+              (vd.wideAngleCaution ? alertHtml('alert-info', esc(vd.wideAngleCaution)) : '') +
+            '</div>'
+          : '') +
         (vs.myVnd.status === 'in_range' ? '' : '');
     } else {
       videoSecHtml += '<p class="sol-detail">' + esc(rec.videoRec.reason) + '</p>';
@@ -719,10 +738,10 @@
     videoSecHtml += '</div>';
 
     var handoffHtml = '<div class="coach-handoff-row">' +
-      '<button type="button" class="step-btn" id="a-coach-apply-dr" data-diff="' + px.estimatedStopDiff.toFixed(1) + '">A탭 DR +' + px.estimatedStopDiff.toFixed(1) + ' 적용 ›</button>' +
+      '<button type="button" class="step-btn" id="a-coach-apply-dr" data-diff="' + px.estimatedStopDiff.toFixed(1) + '">A탭 DR +' + px.estimatedStopDiff.toFixed(1) + ' 적용' + ico('chev', 'ico-sm') + '</button>' +
       (rec.videoRec.available
-        ? '<button type="button" class="step-btn" id="a-coach-apply-c" data-ev="' + rec.measuredSceneEv.toFixed(1) + '">C탭 EV ' + rec.measuredSceneEv.toFixed(1) + ' 적용 ›</button>'
-        : '<button type="button" class="step-btn" data-goto="tab-c">C탭 직접 열기 ›</button>') +
+        ? '<button type="button" class="step-btn" id="a-coach-apply-c" data-ev="' + rec.measuredSceneEv.toFixed(1) + '">C탭 EV ' + rec.measuredSceneEv.toFixed(1) + ' 적용' + ico('chev', 'ico-sm') + '</button>'
+        : '<button type="button" class="step-btn" data-goto="tab-c">C탭 직접 열기' + ico('chev', 'ico-sm') + '</button>') +
     '</div>';
 
     card.innerHTML =
@@ -778,7 +797,7 @@
     }
 
     var svg = '<svg class="sun-compass-svg" viewBox="0 0 252 228" role="img" aria-label="태양 방위 및 H&amp;Y CPL 90도 방향 나침반">';
-    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rimR + '" fill="#0b0e13" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rimR + '" fill="#060608" stroke="rgba(255,255,255,0.24)" stroke-width="1"/>';
     svg += '<circle cx="' + cx + '" cy="' + cy + '" r="50" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>';
     svg += '<circle cx="' + cx + '" cy="' + cy + '" r="25" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>';
     svg += '<line x1="' + cx + '" y1="' + (cy - rimR) + '" x2="' + cx + '" y2="' + (cy + rimR) + '" stroke="rgba(255,255,255,0.08)"/>';
@@ -795,40 +814,40 @@
     }
 
     if (sunRes.cplActive) {
-      svg += '<path d="' + wedgePath(sunRes.cplAz1, 20, rimR) + '" fill="rgba(63,208,239,0.18)" stroke="rgba(63,208,239,0.7)" stroke-width="1"/>';
-      svg += '<path d="' + wedgePath(sunRes.cplAz2, 20, rimR) + '" fill="rgba(63,208,239,0.18)" stroke="rgba(63,208,239,0.7)" stroke-width="1"/>';
+      svg += '<path d="' + wedgePath(sunRes.cplAz1, 20, rimR) + '" fill="rgba(92,200,230,0.18)" stroke="rgba(92,200,230,0.7)" stroke-width="1"/>';
+      svg += '<path d="' + wedgePath(sunRes.cplAz2, 20, rimR) + '" fill="rgba(92,200,230,0.18)" stroke="rgba(92,200,230,0.7)" stroke-width="1"/>';
       var lbl1 = pt(sunRes.cplAz1, 54);
       var lbl2 = pt(sunRes.cplAz2, 54);
-      svg += '<text x="' + lbl1.x.toFixed(1) + '" y="' + (lbl1.y + 4).toFixed(1) + '" text-anchor="middle" fill="#3fd0ef" font-size="10" font-weight="800" letter-spacing="0.06em">CPL</text>';
-      svg += '<text x="' + lbl2.x.toFixed(1) + '" y="' + (lbl2.y + 4).toFixed(1) + '" text-anchor="middle" fill="#3fd0ef" font-size="10" font-weight="800" letter-spacing="0.06em">CPL</text>';
+      svg += '<text x="' + lbl1.x.toFixed(1) + '" y="' + (lbl1.y + 4).toFixed(1) + '" text-anchor="middle" fill="#5CC8E6" font-size="10" font-weight="800" letter-spacing="0.06em">CPL</text>';
+      svg += '<text x="' + lbl2.x.toFixed(1) + '" y="' + (lbl2.y + 4).toFixed(1) + '" text-anchor="middle" fill="#5CC8E6" font-size="10" font-weight="800" letter-spacing="0.06em">CPL</text>';
     }
 
     if (sunRes.events.sunriseAzDeg !== null) {
       var srPt = pt(sunRes.events.sunriseAzDeg, rimR);
-      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + srPt.x.toFixed(1) + '" y2="' + srPt.y.toFixed(1) + '" stroke="rgba(245,158,11,0.35)" stroke-dasharray="3 3"/>';
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + srPt.x.toFixed(1) + '" y2="' + srPt.y.toFixed(1) + '" stroke="rgba(245,158,11,0.4)" stroke-dasharray="3 3"/>';
     }
     if (sunRes.events.sunsetAzDeg !== null) {
       var ssPt = pt(sunRes.events.sunsetAzDeg, rimR);
-      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + ssPt.x.toFixed(1) + '" y2="' + ssPt.y.toFixed(1) + '" stroke="rgba(245,158,11,0.35)" stroke-dasharray="3 3"/>';
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + ssPt.x.toFixed(1) + '" y2="' + ssPt.y.toFixed(1) + '" stroke="rgba(245,158,11,0.4)" stroke-dasharray="3 3"/>';
     }
 
     var elev = sunRes.position.elevationDeg;
     var sunR = elev >= 0 ? Math.max(10, (1 - Math.min(90, elev) / 90) * (rimR - 4)) : (rimR + 7);
     var sunPt = pt(sunRes.sunAzDeg, sunR);
-    svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + sunPt.x.toFixed(1) + '" y2="' + sunPt.y.toFixed(1) + '" stroke="' + (elev >= 0 ? '#f59e0b' : '#64748b') + '" stroke-width="2"/>';
-    svg += '<circle cx="' + sunPt.x.toFixed(1) + '" cy="' + sunPt.y.toFixed(1) + '" r="8" fill="' + (elev >= 0 ? '#f59e0b' : '#475569') + '" stroke="#0b0e13" stroke-width="2"/>';
+    svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + sunPt.x.toFixed(1) + '" y2="' + sunPt.y.toFixed(1) + '" stroke="' + (elev >= 0 ? '#F59E0B' : '#5A5A66') + '" stroke-width="2"/>';
+    svg += '<circle cx="' + sunPt.x.toFixed(1) + '" cy="' + sunPt.y.toFixed(1) + '" r="8" fill="' + (elev >= 0 ? '#F59E0B' : '#3A3A42') + '" stroke="#060608" stroke-width="2"/>';
 
     if (typeof headingDeg === 'number' && isFinite(headingDeg)) {
       var hdPt = pt(headingDeg, rimR - 6);
-      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + hdPt.x.toFixed(1) + '" y2="' + hdPt.y.toFixed(1) + '" stroke="#34d399" stroke-width="2.6" stroke-linecap="round"/>';
-      svg += '<circle cx="' + hdPt.x.toFixed(1) + '" cy="' + hdPt.y.toFixed(1) + '" r="4.5" fill="#34d399"/>';
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + hdPt.x.toFixed(1) + '" y2="' + hdPt.y.toFixed(1) + '" stroke="#3DDC97" stroke-width="2.6" stroke-linecap="round"/>';
+      svg += '<circle cx="' + hdPt.x.toFixed(1) + '" cy="' + hdPt.y.toFixed(1) + '" r="4.5" fill="#3DDC97"/>';
     }
 
-    svg += '<text x="' + cx + '" y="22" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="800">북(N)</text>';
-    svg += '<text x="210" y="' + (cy + 4) + '" text-anchor="start" fill="#c4cbd8" font-size="11" font-weight="700">동(E)</text>';
-    svg += '<text x="' + cx + '" y="213" text-anchor="middle" fill="#c4cbd8" font-size="11" font-weight="700">남(S)</text>';
-    svg += '<text x="42" y="' + (cy + 4) + '" text-anchor="end" fill="#c4cbd8" font-size="11" font-weight="700">서(W)</text>';
-    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="3" fill="#f4f6fa"/>';
+    svg += '<text x="' + cx + '" y="22" text-anchor="middle" fill="#FF5C1C" font-size="11" font-weight="800">북(N)</text>';
+    svg += '<text x="210" y="' + (cy + 4) + '" text-anchor="start" fill="#B9B9C1" font-size="11" font-weight="700">동(E)</text>';
+    svg += '<text x="' + cx + '" y="213" text-anchor="middle" fill="#B9B9C1" font-size="11" font-weight="700">남(S)</text>';
+    svg += '<text x="42" y="' + (cy + 4) + '" text-anchor="end" fill="#B9B9C1" font-size="11" font-weight="700">서(W)</text>';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="3" fill="#ECECEF"/>';
     svg += '</svg>';
     return svg;
   }
@@ -869,7 +888,10 @@
     var cBtn = $('a-sun-compass-btn');
     if (cBtn) {
       cBtn.classList.toggle('active', compassActive);
-      cBtn.textContent = compassActive ? '🧭 나침반 켜짐' : '🧭 나침반 켜기';
+      if (cBtn.getAttribute('data-on') !== String(compassActive)) {
+        cBtn.setAttribute('data-on', String(compassActive));
+        setCompassBtnLabel(cBtn, compassActive);
+      }
     }
 
     setSticky('a-sun-sticky', res.statusCls, res.stickyText, res.stickySub);
@@ -877,8 +899,8 @@
     var facingHtml = '';
     if (res.facing) {
       var bannerCls = res.facing.kind === 'backlight' ? 'alert-warn' : (res.facing.kind === 'cpl_optimal' ? 'alert-info' : 'alert-info');
-      facingHtml = '<div class="sun-live-banner ' + bannerCls + '">🧭 지금 바라보는 방향(' +
-        Math.round(compassHeading) + '° · ' + Calc.formatCompassKorean(compassHeading) + '): ' + esc(res.facing.label) + '</div>';
+      facingHtml = '<div class="sun-live-banner ' + bannerCls + '">' + ico('compass') + '<span>지금 바라보는 방향(' +
+        Math.round(compassHeading) + '° · ' + Calc.formatCompassKorean(compassHeading) + '): ' + esc(res.facing.label) + '</span></div>';
     }
 
     var dayLenText = res.events.dayLengthMin !== null
@@ -887,7 +909,7 @@
 
     var handoffHtml = res.clearSkyEvHint !== null
       ? '<button type="button" class="step-btn sun-handoff-btn" id="a-sun-apply-c" data-ev="' + res.clearSkyEvHint + '">' +
-          'C탭(24p·ND)에 맑은 날 추정 EV ' + res.clearSkyEvHint.toFixed(1) + ' 적용 ›' +
+          '<span>C탭(24p·ND)에 맑은 날 추정 EV ' + res.clearSkyEvHint.toFixed(1) + ' 적용</span>' + ico('chev', 'ico-sm') +
         '</button>'
       : '';
 
@@ -901,9 +923,9 @@
       '<div class="sun-compass-wrap">' +
         renderSunCompassSvg(res, compassHeading) +
         '<div class="sun-compass-legend">' +
-          '<span>🟠 해 (' + res.position.compassKo + ' ' + Math.round(res.sunAzDeg) + '°)</span>' +
-          '<span>🔵 CPL 90° 구역</span>' +
-          (compassHeading !== null ? '<span>🟢 내 폰 방향</span>' : '') +
+          '<span class="lg lg-sun">해 ' + res.position.compassKo + ' ' + Math.round(res.sunAzDeg) + '°</span>' +
+          '<span class="lg lg-cpl">CPL 90° 구역</span>' +
+          (compassHeading !== null ? '<span class="lg lg-head">내 폰 방향</span>' : '') +
         '</div>' +
       '</div>' +
       '<div class="metric-grid cols-3">' +
@@ -932,8 +954,8 @@
       '<div class="hint-line" style="margin-top:8px">정오(남중): ' + res.events.solarNoonLabel + ' (최고 고도 ' + res.events.noonElevationDeg.toFixed(1) + '°) · 낮 길이 ' + dayLenText + '</div>' +
       handoffHtml +
       '<div class="alert-list">' +
-        '<div class="alert-item alert-info">ℹ️ ' + esc(res.cplNote) + '</div>' +
-        '<div class="alert-item alert-info">ℹ️ ' + esc(res.wideAngleNote) + '</div>' +
+        alertHtml('alert-info', esc(res.cplNote)) +
+        alertHtml('alert-info', esc(res.wideAngleNote)) +
       '</div>';
   }
 
@@ -1044,9 +1066,9 @@
         '<span class="dist-marker m-bg" style="left:' + bgPct + '%" title="배경"></span>' +
       '</div>' +
       '<div class="dist-legend">' +
-        '<span>🔵 인물 <strong>' + fmtM(subjectM) + '</strong></span>' +
-        '<span>🟠 초점 <strong>' + fmtM(focusM) + '</strong></span>' +
-        '<span>🟢 배경 <strong>' + (isInfinity ? '∞' : fmtM(backgroundM)) + '</strong></span>' +
+        '<span class="lg lg-subject">인물 <strong>' + fmtM(subjectM) + '</strong></span>' +
+        '<span class="lg lg-focus">초점 <strong>' + fmtM(focusM) + '</strong></span>' +
+        '<span class="lg lg-bg">배경 <strong>' + (isInfinity ? '∞' : fmtM(backgroundM)) + '</strong></span>' +
       '</div>' +
     '</div>';
   }
@@ -1241,8 +1263,8 @@
     }
     if (disp.cplBorderlineNote || disp.wideAngleCaution) {
       vndActionsHtml += '<div class="alert-list">' +
-        (disp.cplBorderlineNote ? '<div class="alert-item alert-info">ℹ️ ' + esc(disp.cplBorderlineNote) + '</div>' : '') +
-        (disp.wideAngleCaution ? '<div class="alert-item alert-info">ℹ️ ' + esc(disp.wideAngleCaution) + '</div>' : '') +
+        (disp.cplBorderlineNote ? alertHtml('alert-info', esc(disp.cplBorderlineNote)) : '') +
+        (disp.wideAngleCaution ? alertHtml('alert-info', esc(disp.wideAngleCaution)) : '') +
       '</div>';
     }
 
@@ -1254,7 +1276,7 @@
       var fbText = res.fallbackExceedsLens
         ? availName + ' f/' + GEAR.lens.aperture.min + '까지 조여도 과노출(필요 ' + fmtF(res.fallbackAperture) + ')됩니다. 더 진한 ND 필터가 꼭 필요합니다.'
         : availName + ' 조리개를 ' + fmtF(res.fallbackApertureSnapped) + '까지 조이세요 (배경 흐림 줄어듦).';
-      fallbackHtml = '<div class="alert-list"><div class="alert-item alert-info">💡 별도 ND 대안: ' + esc(fbText) + '</div></div>';
+      fallbackHtml = '<div class="alert-list">' + alertHtml('alert-info', '별도 ND 대안: ' + esc(fbText)) + '</div>';
     }
 
     var stackText = '';
@@ -1498,7 +1520,7 @@
         '</div>' +
       '</div>' +
       renderWarnings(res.warnings) +
-      '<div class="alert-list"><div class="alert-item alert-info">ℹ️ 액티브 손떨림 보정 사용 시 약간의 추가 크롭이 발생합니다 (gear.json상 정확한 배율 미공개).</div></div>';
+      '<div class="alert-list">' + alertHtml('alert-info', '액티브 손떨림 보정 사용 시 약간의 추가 크롭이 발생합니다 (gear.json상 정확한 배율 미공개).') + '</div>';
   }
 
   // ---------- TAB E: 내 장비 ----------
