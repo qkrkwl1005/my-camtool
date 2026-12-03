@@ -761,9 +761,9 @@
   }
 
   function renderSunCompassSvg(sunRes, headingDeg) {
-    var cx = 110;
-    var cy = 110;
-    var rimR = 82;
+    var cx = 126;
+    var cy = 114;
+    var rimR = 76;
 
     function pt(azDeg, r) {
       var rad = ((azDeg - 90) * Math.PI) / 180;
@@ -777,20 +777,30 @@
         ' A ' + r + ' ' + r + ' 0 0 1 ' + p2.x.toFixed(1) + ' ' + p2.y.toFixed(1) + ' Z';
     }
 
-    var svg = '<svg class="sun-compass-svg" viewBox="0 0 220 220" role="img" aria-label="태양 방위 및 H&amp;Y CPL 90도 방향 나침반">';
-    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rimR + '" fill="rgba(13,16,21,0.7)" stroke="#283244" stroke-width="1.5"/>';
-    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="54" fill="none" stroke="#232b3a" stroke-dasharray="3 3"/>';
-    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="27" fill="none" stroke="#232b3a" stroke-dasharray="3 3"/>';
-    svg += '<line x1="' + cx + '" y1="' + (cy - rimR) + '" x2="' + cx + '" y2="' + (cy + rimR) + '" stroke="#232b3a"/>';
-    svg += '<line x1="' + (cx - rimR) + '" y1="' + cy + '" x2="' + (cx + rimR) + '" y2="' + cy + '" stroke="#232b3a"/>';
+    var svg = '<svg class="sun-compass-svg" viewBox="0 0 252 228" role="img" aria-label="태양 방위 및 H&amp;Y CPL 90도 방향 나침반">';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rimR + '" fill="#0b0e13" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="50" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="25" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>';
+    svg += '<line x1="' + cx + '" y1="' + (cy - rimR) + '" x2="' + cx + '" y2="' + (cy + rimR) + '" stroke="rgba(255,255,255,0.08)"/>';
+    svg += '<line x1="' + (cx - rimR) + '" y1="' + cy + '" x2="' + (cx + rimR) + '" y2="' + cy + '" stroke="rgba(255,255,255,0.08)"/>';
+    // Bezel ticks: every 5°, longer every 30°, cardinals brightest
+    for (var tk = 0; tk < 360; tk += 5) {
+      var isCard = tk % 90 === 0;
+      var isMajor = tk % 30 === 0;
+      var tIn = pt(tk, rimR - (isCard ? 9 : (isMajor ? 6 : 3)));
+      var tOut = pt(tk, rimR);
+      svg += '<line x1="' + tIn.x.toFixed(1) + '" y1="' + tIn.y.toFixed(1) + '" x2="' + tOut.x.toFixed(1) + '" y2="' + tOut.y.toFixed(1) +
+        '" stroke="' + (isCard ? 'rgba(255,255,255,0.75)' : (isMajor ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.16)')) +
+        '" stroke-width="' + (isCard ? 1.6 : 1) + '"/>';
+    }
 
     if (sunRes.cplActive) {
-      svg += '<path d="' + wedgePath(sunRes.cplAz1, 20, rimR) + '" fill="rgba(56,189,248,0.22)" stroke="rgba(56,189,248,0.65)" stroke-width="1.2"/>';
-      svg += '<path d="' + wedgePath(sunRes.cplAz2, 20, rimR) + '" fill="rgba(56,189,248,0.22)" stroke="rgba(56,189,248,0.65)" stroke-width="1.2"/>';
-      var lbl1 = pt(sunRes.cplAz1, 61);
-      var lbl2 = pt(sunRes.cplAz2, 61);
-      svg += '<text x="' + lbl1.x.toFixed(1) + '" y="' + (lbl1.y + 4).toFixed(1) + '" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="800">CPL</text>';
-      svg += '<text x="' + lbl2.x.toFixed(1) + '" y="' + (lbl2.y + 4).toFixed(1) + '" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="800">CPL</text>';
+      svg += '<path d="' + wedgePath(sunRes.cplAz1, 20, rimR) + '" fill="rgba(63,208,239,0.18)" stroke="rgba(63,208,239,0.7)" stroke-width="1"/>';
+      svg += '<path d="' + wedgePath(sunRes.cplAz2, 20, rimR) + '" fill="rgba(63,208,239,0.18)" stroke="rgba(63,208,239,0.7)" stroke-width="1"/>';
+      var lbl1 = pt(sunRes.cplAz1, 54);
+      var lbl2 = pt(sunRes.cplAz2, 54);
+      svg += '<text x="' + lbl1.x.toFixed(1) + '" y="' + (lbl1.y + 4).toFixed(1) + '" text-anchor="middle" fill="#3fd0ef" font-size="10" font-weight="800" letter-spacing="0.06em">CPL</text>';
+      svg += '<text x="' + lbl2.x.toFixed(1) + '" y="' + (lbl2.y + 4).toFixed(1) + '" text-anchor="middle" fill="#3fd0ef" font-size="10" font-weight="800" letter-spacing="0.06em">CPL</text>';
     }
 
     if (sunRes.events.sunriseAzDeg !== null) {
@@ -806,19 +816,19 @@
     var sunR = elev >= 0 ? Math.max(10, (1 - Math.min(90, elev) / 90) * (rimR - 4)) : (rimR + 7);
     var sunPt = pt(sunRes.sunAzDeg, sunR);
     svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + sunPt.x.toFixed(1) + '" y2="' + sunPt.y.toFixed(1) + '" stroke="' + (elev >= 0 ? '#f59e0b' : '#64748b') + '" stroke-width="2"/>';
-    svg += '<circle cx="' + sunPt.x.toFixed(1) + '" cy="' + sunPt.y.toFixed(1) + '" r="8" fill="' + (elev >= 0 ? '#f59e0b' : '#475569') + '" stroke="#0d1015" stroke-width="2"/>';
+    svg += '<circle cx="' + sunPt.x.toFixed(1) + '" cy="' + sunPt.y.toFixed(1) + '" r="8" fill="' + (elev >= 0 ? '#f59e0b' : '#475569') + '" stroke="#0b0e13" stroke-width="2"/>';
 
     if (typeof headingDeg === 'number' && isFinite(headingDeg)) {
       var hdPt = pt(headingDeg, rimR - 6);
-      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + hdPt.x.toFixed(1) + '" y2="' + hdPt.y.toFixed(1) + '" stroke="#22c55e" stroke-width="2.6" stroke-linecap="round"/>';
-      svg += '<circle cx="' + hdPt.x.toFixed(1) + '" cy="' + hdPt.y.toFixed(1) + '" r="4.5" fill="#22c55e"/>';
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + hdPt.x.toFixed(1) + '" y2="' + hdPt.y.toFixed(1) + '" stroke="#34d399" stroke-width="2.6" stroke-linecap="round"/>';
+      svg += '<circle cx="' + hdPt.x.toFixed(1) + '" cy="' + hdPt.y.toFixed(1) + '" r="4.5" fill="#34d399"/>';
     }
 
-    svg += '<text x="' + cx + '" y="16" text-anchor="middle" fill="#f3f6fb" font-size="11" font-weight="800">북(N)</text>';
-    svg += '<text x="210" y="' + (cy + 4) + '" text-anchor="end" fill="#98a4b8" font-size="11" font-weight="700">동(E)</text>';
-    svg += '<text x="' + cx + '" y="213" text-anchor="middle" fill="#98a4b8" font-size="11" font-weight="700">남(S)</text>';
-    svg += '<text x="10" y="' + (cy + 4) + '" text-anchor="start" fill="#98a4b8" font-size="11" font-weight="700">서(W)</text>';
-    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="3.5" fill="#f3f6fb"/>';
+    svg += '<text x="' + cx + '" y="22" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="800">북(N)</text>';
+    svg += '<text x="210" y="' + (cy + 4) + '" text-anchor="start" fill="#c4cbd8" font-size="11" font-weight="700">동(E)</text>';
+    svg += '<text x="' + cx + '" y="213" text-anchor="middle" fill="#c4cbd8" font-size="11" font-weight="700">남(S)</text>';
+    svg += '<text x="42" y="' + (cy + 4) + '" text-anchor="end" fill="#c4cbd8" font-size="11" font-weight="700">서(W)</text>';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="3" fill="#f4f6fa"/>';
     svg += '</svg>';
     return svg;
   }
