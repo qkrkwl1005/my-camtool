@@ -2104,6 +2104,179 @@
     };
   }
 
+  function parseTiffExifAt(bytes, dv, tiffStart) {
+    if (tiffStart + 8 > bytes.length) return { found: false, reason: 'BAD_TIFF' };
+    var byteOrder = dv.getUint16(tiffStart, false);
+    var le;
+    if (byteOrder === 0x4949) le = true;
+    else if (byteOrder === 0x4D4D) le = false;
+    else return { found: false, reason: 'BAD_ENDIAN' };
+
+    if (dv.getUint16(tiffStart + 2, le) !== 42) {
+      return { found: false, reason: 'BAD_MAGIC' };
+    }
+    var ifd0Rel = dv.getUint32(tiffStart + 4, le);
+    var typeSizes = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
+
+    function readIfd(ifdAbs) {
+      var map = {};
+      var nextRel = 0;
+      if (ifdAbs < tiffStart || ifdAbs + 2 > bytes.length) return { map: map, nextRel: 0 };
+      var count = dv.getUint16(ifdAbs, le);
+      for (var ei = 0; ei < count; ei++) {
+        var ep = ifdAbs + 2 + ei * 12;
+        if (ep + 12 > bytes.length) break;
+        var tag = dv.getUint16(ep, le);
+        var type = dv.getUint16(ep + 2, le);
+        var cnt = dv.getUint32(ep + 4, le);
+        var unit = typeSizes[type];
+        if (!unit || cnt === 0) continue;
+        var totalBytes = cnt * unit;
+        var dataAbs = totalBytes <= 4 ? (ep + 8) : (tiffStart + dv.getUint32(ep + 8, le));
+        if (dataAbs < tiffStart || dataAbs + totalBytes > bytes.length) continue;
+
+        if (type === 2) {
+          var s = '';
+          for (var ci = 0; ci < cnt; ci++) {
+            var ch = bytes[dataAbs + ci];
+            if (ch === 0) break;
+            s += String.fromCharCode(ch);
+          }
+          map[tag] = s.trim();
+        } else if (type === 3) {
+          map[tag] = dv.getUint16(dataAbs, le);
+        } else if (type === 4) {
+          if (tag === 0x014A && cnt > 1) {
+            var arr = [];
+            for (var si = 0; si < cnt; si++) arr.push(dv.getUint32(dataAbs + si * 4, le));
+            map[tag] = arr;
+          } else {
+            map[tag] = dv.getUint32(dataAbs, le);
+          }
+        } else if (type === 9) {
+          map[tag] = dv.getInt32(dataAbs, le);
+        } else if (type === 5) {
+          var uNum = dv.getUint32(dataAbs, le);
+          var uDen = dv.getUint32(dataAbs + 4, le);
+          map[tag] = uDen ? (uNum / uDen) : NaN;
+        } else if (type === 10) {
+          var sNum = dv.getInt32(dataAbs, le);
+          var sDen = dv.getInt32(dataAbs + 4, le);
+          map[tag] = sDen ? (sNum / sDen) : NaN;
+        }
+      }
+      var nextPtrPos = ifdAbs + 2 + count * 12;
+      if (nextPtrPos + 4 <= bytes.length) {
+        nextRel = dv.getUint32(nextPtrPos, le);
+      }
+      return { map: map, nextRel: nextRel };
+    }
+
+    var ifd0Res = readIfd(tiffStart + ifd0Rel);
+    var ifd0 = ifd0Res.map;
+    var exifPtr = ifd0[0x8769];
+    var exifIfd = (typeof exifPtr === 'number' && isFinite(exifPtr)) ? readIfd(tiffStart + exifPtr).map : {};
+
+    var shutterSec = (typeof exifIfd[0x829A] === 'number' && isFinite(exifIfd[0x829A]) && exifIfd[0x829A] > 0) ? exifIfd[0x829A] : null;
+    var fNumber = (typeof exifIfd[0x829D] === 'number' && isFinite(exifIfd[0x829D]) && exifIfd[0x829D] > 0) ? Number(exifIfd[0x829D].toFixed(2)) : null;
+    var isoPrimary = (typeof exifIfd[0x8827] === 'number' && isFinite(exifIfd[0x8827]) && exifIfd[0x8827] > 0) ? exifIfd[0x8827] : null;
+    var isoRei = (typeof exifIfd[0x8832] === 'number' && isFinite(exifIfd[0x8832]) && exifIfd[0x8832] > 0) ? exifIfd[0x8832] : null;
+    var iso = (isoPrimary && isoPrimary < 65535) ? isoPrimary : (isoRei || isoPrimary);
+    var exposureBias = (typeof exifIfd[0x9204] === 'number' && isFinite(exifIfd[0x9204])) ? Number(exifIfd[0x9204].toFixed(2)) : null;
+    var focalMm = (typeof exifIfd[0x920A] === 'number' && isFinite(exifIfd[0x920A]) && exifIfd[0x920A] > 0) ? Number(exifIfd[0x920A].toFixed(1)) : null;
+    var focal35Mm = (typeof exifIfd[0xA405] === 'number' && isFinite(exifIfd[0xA405]) && exifIfd[0xA405] > 0) ? exifIfd[0xA405] : null;
+    var meteringMode = typeof exifIfd[0x9207] === 'number' ? exifIfd[0x9207] : null;
+    var whiteBalance = typeof exifIfd[0xA403] === 'number' ? exifIfd[0xA403] : null;
+    var exposureProgram = typeof exifIfd[0x8822] === 'number' ? exifIfd[0x8822] : null;
+
+    var meteringNames = { 1: '평균', 2: '중앙 중점', 3: '스팟', 4: '멀티 스팟', 5: '멀티', 6: '부분', 255: '하이라이트 중점' };
+    var wbNames = { 0: '자동 WB', 1: '수동 WB' };
+    var progNames = { 1: '수동(M)', 2: '프로그램(P)', 3: '조리개 우선(A)', 4: '셔터 우선(S)' };
+
+    // Collect largest valid embedded JPEG preview (used for Sony .ARW / TIFF RAW)
+    var bestPreview = null;
+    function considerPreview(ifdMap) {
+      var off = ifdMap[0x0201];
+      var len = ifdMap[0x0202];
+      if (typeof off === 'number' && typeof len === 'number' && off > 0 && len > 1024) {
+        var absOff = tiffStart + off;
+        if (absOff + len <= bytes.length && bytes[absOff] === 0xFF && bytes[absOff + 1] === 0xD8) {
+          if (!bestPreview || len > bestPreview.length) {
+            bestPreview = { offset: absOff, length: len };
+          }
+        }
+      }
+    }
+    considerPreview(ifd0);
+    if (ifd0Res.nextRel > 0 && tiffStart + ifd0Res.nextRel < bytes.length) {
+      considerPreview(readIfd(tiffStart + ifd0Res.nextRel).map);
+    }
+    var subIfds = ifd0[0x014A];
+    if (typeof subIfds === 'number') subIfds = [subIfds];
+    if (Array.isArray(subIfds)) {
+      for (var sbi = 0; sbi < subIfds.length; sbi++) {
+        if (typeof subIfds[sbi] === 'number' && tiffStart + subIfds[sbi] < bytes.length) {
+          considerPreview(readIfd(tiffStart + subIfds[sbi]).map);
+        }
+      }
+    }
+
+    return {
+      found: true,
+      make: ifd0[0x010F] || '',
+      model: ifd0[0x0110] || '',
+      orientation: ifd0[0x0112] || 1,
+      lensModel: exifIfd[0xA434] || '',
+      fNumber: fNumber,
+      shutterSec: shutterSec,
+      shutterLabel: shutterSec ? formatShutter(shutterSec) : null,
+      iso: iso,
+      exposureBias: exposureBias,
+      focalMm: focalMm,
+      focal35Mm: focal35Mm,
+      meteringMode: meteringMode,
+      meteringLabel: meteringNames[meteringMode] || null,
+      whiteBalance: whiteBalance,
+      whiteBalanceLabel: wbNames[whiteBalance] || null,
+      exposureProgram: exposureProgram,
+      exposureProgramLabel: progNames[exposureProgram] || null,
+      embeddedJpeg: bestPreview
+    };
+  }
+
+  function parsePhotoContainer(input) {
+    if (!input) return { format: 'unknown', exif: { found: false, reason: 'EMPTY' }, embeddedJpeg: null };
+    var bytes;
+    if (input instanceof ArrayBuffer) {
+      bytes = new Uint8Array(input);
+    } else if (ArrayBuffer.isView(input)) {
+      bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    } else {
+      return { format: 'unknown', exif: { found: false, reason: 'INVALID_INPUT' }, embeddedJpeg: null };
+    }
+    if (bytes.length < 8) {
+      return { format: 'unknown', exif: { found: false, reason: 'TOO_SHORT' }, embeddedJpeg: null };
+    }
+
+    if (bytes[0] === 0xFF && bytes[1] === 0xD8) {
+      return { format: 'jpeg', exif: parseJpegExif(bytes), embeddedJpeg: null };
+    }
+
+    var isTiffLe = bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2A && bytes[3] === 0x00;
+    var isTiffBe = bytes[0] === 0x4D && bytes[1] === 0x4D && bytes[2] === 0x00 && bytes[3] === 0x2A;
+    if (isTiffLe || isTiffBe) {
+      var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      var parsed = parseTiffExifAt(bytes, dv, 0);
+      return {
+        format: 'arw',
+        exif: parsed,
+        embeddedJpeg: parsed.embeddedJpeg || null
+      };
+    }
+
+    return { format: 'other', exif: { found: false, reason: 'UNSUPPORTED_CONTAINER' }, embeddedJpeg: null };
+  }
+
   function parseJpegExif(input) {
     if (!input) return { found: false, reason: 'EMPTY' };
     var bytes;
@@ -2152,103 +2325,7 @@
         bytes[payloadStart + 4] === 0x00 &&
         bytes[payloadStart + 5] === 0x00
       ) {
-        var tiffStart = payloadStart + 6;
-        if (tiffStart + 8 > bytes.length) return { found: false, reason: 'BAD_TIFF' };
-        var byteOrder = dv.getUint16(tiffStart, false);
-        var le;
-        if (byteOrder === 0x4949) le = true;
-        else if (byteOrder === 0x4D4D) le = false;
-        else return { found: false, reason: 'BAD_ENDIAN' };
-
-        if (dv.getUint16(tiffStart + 2, le) !== 42) {
-          return { found: false, reason: 'BAD_MAGIC' };
-        }
-        var ifd0Rel = dv.getUint32(tiffStart + 4, le);
-        var typeSizes = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
-
-        function readIfd(ifdAbs) {
-          var map = {};
-          if (ifdAbs < tiffStart || ifdAbs + 2 > bytes.length) return map;
-          var count = dv.getUint16(ifdAbs, le);
-          for (var ei = 0; ei < count; ei++) {
-            var ep = ifdAbs + 2 + ei * 12;
-            if (ep + 12 > bytes.length) break;
-            var tag = dv.getUint16(ep, le);
-            var type = dv.getUint16(ep + 2, le);
-            var cnt = dv.getUint32(ep + 4, le);
-            var unit = typeSizes[type];
-            if (!unit || cnt === 0) continue;
-            var totalBytes = cnt * unit;
-            var dataAbs = totalBytes <= 4 ? (ep + 8) : (tiffStart + dv.getUint32(ep + 8, le));
-            if (dataAbs < tiffStart || dataAbs + totalBytes > bytes.length) continue;
-
-            if (type === 2) {
-              var s = '';
-              for (var ci = 0; ci < cnt; ci++) {
-                var ch = bytes[dataAbs + ci];
-                if (ch === 0) break;
-                s += String.fromCharCode(ch);
-              }
-              map[tag] = s.trim();
-            } else if (type === 3) {
-              map[tag] = dv.getUint16(dataAbs, le);
-            } else if (type === 4) {
-              map[tag] = dv.getUint32(dataAbs, le);
-            } else if (type === 9) {
-              map[tag] = dv.getInt32(dataAbs, le);
-            } else if (type === 5) {
-              var uNum = dv.getUint32(dataAbs, le);
-              var uDen = dv.getUint32(dataAbs + 4, le);
-              map[tag] = uDen ? (uNum / uDen) : NaN;
-            } else if (type === 10) {
-              var sNum = dv.getInt32(dataAbs, le);
-              var sDen = dv.getInt32(dataAbs + 4, le);
-              map[tag] = sDen ? (sNum / sDen) : NaN;
-            }
-          }
-          return map;
-        }
-
-        var ifd0 = readIfd(tiffStart + ifd0Rel);
-        var exifPtr = ifd0[0x8769];
-        var exifIfd = (typeof exifPtr === 'number' && isFinite(exifPtr)) ? readIfd(tiffStart + exifPtr) : {};
-
-        var shutterSec = (typeof exifIfd[0x829A] === 'number' && isFinite(exifIfd[0x829A]) && exifIfd[0x829A] > 0) ? exifIfd[0x829A] : null;
-        var fNumber = (typeof exifIfd[0x829D] === 'number' && isFinite(exifIfd[0x829D]) && exifIfd[0x829D] > 0) ? Number(exifIfd[0x829D].toFixed(2)) : null;
-        var isoPrimary = (typeof exifIfd[0x8827] === 'number' && isFinite(exifIfd[0x8827]) && exifIfd[0x8827] > 0) ? exifIfd[0x8827] : null;
-        var isoRei = (typeof exifIfd[0x8832] === 'number' && isFinite(exifIfd[0x8832]) && exifIfd[0x8832] > 0) ? exifIfd[0x8832] : null;
-        var iso = (isoPrimary && isoPrimary < 65535) ? isoPrimary : (isoRei || isoPrimary);
-        var exposureBias = (typeof exifIfd[0x9204] === 'number' && isFinite(exifIfd[0x9204])) ? Number(exifIfd[0x9204].toFixed(2)) : null;
-        var focalMm = (typeof exifIfd[0x920A] === 'number' && isFinite(exifIfd[0x920A]) && exifIfd[0x920A] > 0) ? Number(exifIfd[0x920A].toFixed(1)) : null;
-        var focal35Mm = (typeof exifIfd[0xA405] === 'number' && isFinite(exifIfd[0xA405]) && exifIfd[0xA405] > 0) ? exifIfd[0xA405] : null;
-        var meteringMode = typeof exifIfd[0x9207] === 'number' ? exifIfd[0x9207] : null;
-        var whiteBalance = typeof exifIfd[0xA403] === 'number' ? exifIfd[0xA403] : null;
-        var exposureProgram = typeof exifIfd[0x8822] === 'number' ? exifIfd[0x8822] : null;
-
-        var meteringNames = { 1: '평균', 2: '중앙 중점', 3: '스팟', 4: '멀티 스팟', 5: '멀티', 6: '부분' };
-        var wbNames = { 0: '자동 WB', 1: '수동 WB' };
-        var progNames = { 1: '수동(M)', 2: '프로그램(P)', 3: '조리개 우선(A)', 4: '셔터 우선(S)' };
-
-        return {
-          found: true,
-          make: ifd0[0x010F] || '',
-          model: ifd0[0x0110] || '',
-          orientation: ifd0[0x0112] || 1,
-          lensModel: exifIfd[0xA434] || '',
-          fNumber: fNumber,
-          shutterSec: shutterSec,
-          shutterLabel: shutterSec ? formatShutter(shutterSec) : null,
-          iso: iso,
-          exposureBias: exposureBias,
-          focalMm: focalMm,
-          focal35Mm: focal35Mm,
-          meteringMode: meteringMode,
-          meteringLabel: meteringNames[meteringMode] || null,
-          whiteBalance: whiteBalance,
-          whiteBalanceLabel: wbNames[whiteBalance] || null,
-          exposureProgram: exposureProgram,
-          exposureProgramLabel: progNames[exposureProgram] || null
-        };
+        return parseTiffExifAt(bytes, dv, payloadStart + 6);
       }
 
       offset += segLen;
@@ -2826,6 +2903,7 @@
     CREATIVE_LOOK_LIMITS: CREATIVE_LOOK_LIMITS,
     CREATIVE_LOOKS: CREATIVE_LOOKS,
     parseJpegExif: parseJpegExif,
+    parsePhotoContainer: parsePhotoContainer,
     analyzePhotoPixels: analyzePhotoPixels,
     analyzePhotoAndRecommend: analyzePhotoAndRecommend
   };

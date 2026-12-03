@@ -1,597 +1,658 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080A0F">
-  <meta name="description" content="Sony a7C II + Tamron 35-100mm F/2.8 + H&amp;Y NOVA VND+CPL 현장 촬영 도우미 (오프라인 PWA)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="카메라 도우미">
+  <title>카메라 도우미 — a7C II · 35-100 · H&Y VND</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-  <title>카메라 현장 도우미 — a7C II · 35-100 F/2.8 · H&amp;Y VND</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Inline optical icon set (1.5px stroke, 24 grid). Referenced by <use>; no external assets. -->
-  <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" focusable="false">
-    <defs>
-      <symbol id="i-dr" viewBox="0 0 24 24"><rect x="3.75" y="3.75" width="16.5" height="16.5"/><path d="M20.25 3.75L3.75 20.25M6.25 8.25h4M8.25 6.25v4M13.75 15.75h4"/></symbol>
-      <symbol id="i-focus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.25"/><path d="M12 2.75v4M12 17.25v4M2.75 12h4M17.25 12h4"/><rect x="11" y="11" width="2" height="2" fill="currentColor" stroke="none"/></symbol>
-      <symbol id="i-cine" viewBox="0 0 24 24"><rect x="2.75" y="5.75" width="18.5" height="12.5"/><path d="M2.75 9.25h18.5M2.75 14.75h18.5"/><path d="M10.75 10.6v2.8l2.6-1.4z" fill="currentColor" stroke="none"/></symbol>
-      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.75"/><path d="M12 2.75v2.5M12 18.75v2.5M2.75 12h2.5M18.75 12h2.5M5.46 5.46l1.77 1.77M16.77 16.77l1.77 1.77M5.46 18.54l1.77-1.77M16.77 7.23l1.77-1.77"/></symbol>
-      <symbol id="i-frame" viewBox="0 0 24 24"><path d="M3.25 8.5V3.25H8.5M15.5 3.25h5.25V8.5M20.75 15.5v5.25H15.5M8.5 20.75H3.25V15.5"/><circle cx="12" cy="12" r="3.25"/></symbol>
-      <symbol id="i-meter" viewBox="0 0 24 24"><path d="M2.75 18.25h18.5M4.75 18.25v-4M8.4 18.25v-2.5M12 18.25v-6M15.6 18.25v-2.5M19.25 18.25v-4"/><path d="M12 9.5L9.75 5.25h4.5z" fill="currentColor" stroke="none"/></symbol>
-      <symbol id="i-lens" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.75"/><circle cx="12" cy="12" r="5"/><path d="M9.6 9.9a3 3 0 0 1 2.4-1.15"/></symbol>
-      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.25-5.6-6.25-11.25a6.25 6.25 0 0 1 12.5 0C18.25 15.4 12 21 12 21z"/><circle cx="12" cy="9.75" r="2.25"/></symbol>
-      <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.75"/><path d="M12 6.25l2.25 5.75L12 17.75 9.75 12z"/><path d="M12 6.25l2.25 5.75h-4.5z" fill="currentColor" stroke="none"/></symbol>
-      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.75"/><path d="M12 11v5.5"/><circle cx="12" cy="7.9" r="1.05" fill="currentColor" stroke="none"/></symbol>
-      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.6 4.6a1.6 1.6 0 0 1 2.8 0l7.5 13.3a1.6 1.6 0 0 1-1.4 2.35H4.5a1.6 1.6 0 0 1-1.4-2.35z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.9" r="1.05" fill="currentColor" stroke="none"/></symbol>
-      <symbol id="i-err" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.75"/><path d="M9.25 9.25l5.5 5.5M14.75 9.25l-5.5 5.5"/></symbol>
-      <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
-      <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z"/></symbol>
-      <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 8.9"/><path d="M4.5 4.5v4.4h4.4"/></symbol>
-      <symbol id="i-save" viewBox="0 0 24 24"><path d="M6.5 4.25h11a1 1 0 0 1 1 1v14.5l-6.5-4.25-6.5 4.25V5.25a1 1 0 0 1 1-1z"/></symbol>
-      <symbol id="i-close" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
-    </defs>
+  <!-- Optical SVG Sprite (1.6px stroke) -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+    <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/>
+      <line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-photo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.5" y="5" width="17" height="14" rx="3"/>
+      <circle cx="9.2" cy="10.2" r="1.5"/>
+      <path d="M20.5 15.5l-4.5-4.3-4.6 4.4-2.4-2.2-5.5 5"/>
+    </symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="4"/>
+      <path d="M12 2.5v2.5M12 19v2.5M4.5 12H2M22 12h-2.5M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/>
+    </symbol>
+    <symbol id="i-aperture" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/>
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M14.6 9.4L19 5M15 12h6M14.6 14.6L19 19M9.4 14.6L5 19M9 12H3M9.4 9.4L5 5"/>
+    </symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M6 6l12 12M18 6L6 18"/>
+    </symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/>
+      <polygon points="15.5,8.5 13.5,13.5 8.5,15.5 10.5,10.5"/>
+    </symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 16V4M7.5 8.5L12 4l4.5 4.5"/><path d="M4 17.5V19a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-1.5"/>
+    </symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 9l6 6 6-6"/>
+    </symbol>
   </svg>
 
-  <header class="app-header">
-    <button type="button" class="brand-btn" id="btn-home" aria-label="상황 고르기로 이동">
-      <span class="brand-mark" aria-hidden="true">
-        <svg class="ico" viewBox="0 0 24 24" focusable="false"><path d="M4 8.5V4h4.5M15.5 4H20v4.5M20 15.5V20h-4.5M8.5 20H4v-4.5"/><circle cx="12" cy="12" r="2.2" fill="#FFFFFF" stroke="none"/></svg>
-      </span>
-      <span class="brand-text">
-        <span class="brand-title">카메라 현장 도우미</span>
-        <span class="brand-sub" id="header-gear-sub">a7C II · 35-100 F/2.8 · H&amp;Y VND</span>
-      </span>
+  <!-- Minimal Frosted Top Header -->
+  <header class="app-header" id="app-header">
+    <button type="button" class="brand" id="btn-brand" aria-label="기본 화면으로">
+      <svg class="brand-ico" aria-hidden="true"><use href="#i-aperture"/></svg>
+      <span class="brand-title">카메라 도우미</span>
+      <span class="brand-sub">a7C II · 35-100</span>
     </button>
-    <div class="header-actions">
-      <button type="button" class="hdr-icon-btn" id="btn-save-preset" aria-label="현재 세팅을 내 프리셋으로 저장" hidden><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-save"/></svg></button>
-      <button type="button" class="hdr-icon-btn" id="btn-reset-tab" aria-label="현재 탭 기본값으로 초기화" hidden><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-reset"/></svg></button>
-      <button type="button" class="home-pill" id="btn-home-pill" hidden><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg>홈</button>
-    </div>
+    <button type="button" class="icon-btn" id="btn-reset-tab" aria-label="기본값으로 초기화" title="기본값으로 초기화">
+      <svg aria-hidden="true"><use href="#i-reset"/></svg>
+    </button>
   </header>
 
-  <main class="app-main" id="app-main">
-    <!-- 첫 화면: 상황 고르기 -->
-    <section class="view active" id="view-home" aria-label="상황 고르기">
-      <div class="hero-intro">
-        <h1>오늘 촬영</h1>
+  <main class="main-wrap" id="main-wrap">
+
+    <!-- ========================================================= -->
+    <!-- TAB 1: 세팅 (영상 24p · 둘다 선명 · 역광 · 빠른 상황)         -->
+    <!-- ========================================================= -->
+    <section class="view" id="view-setup" aria-label="촬영 세팅 추천">
+      <div class="seg-control" id="setup-mode-bar" role="group" aria-label="촬영 모드">
+        <span class="seg-thumb" aria-hidden="true"></span>
+        <button type="button" class="seg-btn active" data-mode="video" aria-pressed="true">영상 24p</button>
+        <button type="button" class="seg-btn" data-mode="sharp" aria-pressed="false">둘다 선명</button>
+        <button type="button" class="seg-btn" data-mode="backlight" aria-pressed="false">역광 · 하늘</button>
       </div>
 
-      <div id="home-last-used" class="resume-wrap" hidden></div>
+      <!-- Mode 1: 영상 24p · H&Y VND -->
+      <div class="mode-panel" id="panel-video">
+        <div class="sticky-answer" id="c-sticky" aria-hidden="true"></div>
+        <section class="answer-card answer-video" id="c-result" aria-live="polite"></section>
 
-      <h2 class="home-section-label">빠른 프리셋</h2>
-      <div class="preset-grid" id="home-preset-grid"></div>
-
-      <div id="home-user-presets" class="user-presets-wrap" hidden></div>
-
-      <h2 class="home-section-label">현장 도구</h2>
-      <div class="situation-list">
-        <button type="button" class="situation-card" data-goto="tab-a" data-sub="sun">
-          <span class="sit-badge"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-sun"/></svg></span>
-          <span class="sit-body">
-            <strong class="sit-title">태양 위치 · CPL 90°</strong>
-            <span class="sit-desc">골든아워 시각과 CPL 최대 방향</span>
-          </span>
-          <svg class="ico sit-chev" aria-hidden="true" focusable="false"><use href="#i-chev"/></svg>
-        </button>
-        <button type="button" class="situation-card" data-goto="tab-a" data-sub="coach">
-          <span class="sit-badge"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-frame"/></svg></span>
-          <span class="sit-body">
-            <strong class="sit-title">사진 분석 코치</strong>
-            <span class="sit-desc">사진 1장으로 노출 · 룩 · 24p VND 추천</span>
-          </span>
-          <svg class="ico sit-chev" aria-hidden="true" focusable="false"><use href="#i-chev"/></svg>
-        </button>
-      </div>
-
-      <p class="offline-note">100% 오프라인 · 외부 전송 없음</p>
-    </section>
-
-    <!-- A. 하늘 vs 인물 + 태양·CPL 90° + 사진 분석 -->
-    <section class="view" id="view-tab-a" aria-label="하늘 대 인물 노출 도우미">
-      <div class="seg-control subtab-bar" id="a-subtab-bar">
-        <button type="button" class="seg-btn" data-sub="dr"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-dr"/></svg>하늘·인물</button>
-        <button type="button" class="seg-btn" data-sub="sun"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-sun"/></svg>태양·CPL</button>
-        <button type="button" class="seg-btn" data-sub="coach"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-frame"/></svg>사진 분석</button>
-      </div>
-
-      <!-- A1. 하늘·인물 DR -->
-      <div class="subview" id="a-sub-dr">
-        <div class="sticky-answer" id="a-sticky" aria-live="polite"></div>
-        <div class="result-card is-fixed readout-dr" id="a-result"></div>
-
-        <div class="panel">
-          <div class="field-group">
-            <label class="field-label">촬영 방식</label>
-            <div class="seg-control" id="a-mode-group" role="radiogroup" aria-label="촬영 방식">
-              <button type="button" class="seg-btn" data-mode="photo_raw">사진 RAW</button>
-              <button type="button" class="seg-btn" data-mode="video_slog3">S-Log3</button>
-              <button type="button" class="seg-btn" data-mode="video_std">S-Cinetone</button>
+        <div class="control-stack">
+          <div class="ctrl-group">
+            <div class="ctrl-head">
+              <span class="ctrl-label">프레임 · 색감</span>
+              <span class="ctrl-val" id="c-mode-val">24p · S-Log3</span>
             </div>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label">장면 프리셋</label>
-            <div class="chip-wrap chips-3" id="a-preset-chips"></div>
-          </div>
-
-          <div class="field-group">
-            <div class="field-head">
-              <label class="field-label" for="a-diff-range">하늘 − 인물 밝기 차</label>
-              <span class="field-value" id="a-diff-display">+5.5 스톱</span>
-            </div>
-            <div class="stepper-row">
-              <button type="button" class="step-btn" id="a-diff-minus" aria-label="0.5스톱 줄이기">−0.5</button>
-              <input type="range" id="a-diff-range" min="0" max="10" step="0.5" value="5.5">
-              <button type="button" class="step-btn" id="a-diff-plus" aria-label="0.5스톱 늘리기">+0.5</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="details-stack" id="a-dr-details">
-          <div id="a-camera-panel"></div>
-          <div id="a-solutions-panel"></div>
-          <div id="a-dr-why-slot"></div>
-        </div>
-      </div>
-
-      <!-- A2. 태양·CPL -->
-      <div class="subview" id="a-sub-sun" hidden>
-        <div class="sticky-answer" id="a-sun-sticky" aria-live="polite"></div>
-        <div class="result-card is-fixed readout-sun" id="a-sun-result"></div>
-
-        <div class="panel">
-          <div class="field-group">
-            <div class="field-head">
-              <label class="field-label" for="a-sun-time-range">시간</label>
-              <span class="field-value" id="a-sun-time-display">12:00</span>
-            </div>
-            <div class="chip-wrap chips-5" id="a-sun-time-chips">
-              <button type="button" class="chip" data-preset="now">지금</button>
-              <button type="button" class="chip" data-preset="morning_golden">아침</button>
-              <button type="button" class="chip" data-preset="noon">정오</button>
-              <button type="button" class="chip" data-preset="evening_golden">노을</button>
-              <button type="button" class="chip" data-preset="blue">블루</button>
-            </div>
-            <div class="stepper-row">
-              <button type="button" class="step-btn" id="a-sun-time-minus" aria-label="30분 이전">−30분</button>
-              <input type="range" id="a-sun-time-range" min="0" max="1435" step="5" value="720">
-              <button type="button" class="step-btn" id="a-sun-time-plus" aria-label="30분 이후">+30분</button>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="a-sun-date">날짜</label>
-            <div class="stepper-row">
-              <button type="button" class="step-btn" id="a-sun-date-today">오늘</button>
-              <input type="date" id="a-sun-date" class="date-input" aria-label="날짜 입력">
-              <button type="button" class="step-btn" id="a-sun-date-tomorrow">내일</button>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <div class="field-head">
-              <label class="field-label">위치 · 나침반</label>
-              <span class="hint-inline" id="a-sun-loc-status">서울 (UTC+9)</span>
-            </div>
-            <div class="chip-wrap chips-3" id="a-sun-city-chips"></div>
-            <div class="sun-btn-row">
-              <button type="button" class="step-btn" id="a-sun-gps-btn"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-pin"/></svg><span>현재 GPS</span></button>
-              <button type="button" class="step-btn" id="a-sun-compass-btn"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-compass"/></svg><span>나침반 켜기</span></button>
-            </div>
-          </div>
-
-          <details class="fine-drawer">
-            <summary><span class="fine-label">전체 <span id="a-sun-city-count">16</span>개 도시 · 좌표</span><span class="fine-val" id="a-sun-loc-fine-val">서울 (UTC+9)</span></summary>
-            <div class="field-group inner-group">
-              <label class="field-label" for="a-sun-city-select">여행 도시</label>
-              <select id="a-sun-city-select" class="select-input" aria-label="여행 도시 선택"></select>
-            </div>
-            <div class="form-grid-2 inner-group">
-              <div class="field-group">
-                <label class="field-label" for="a-sun-lat">위도</label>
-                <input type="number" id="a-sun-lat" min="-89" max="89" step="0.01" value="37.57" inputmode="decimal">
-              </div>
-              <div class="field-group">
-                <label class="field-label" for="a-sun-lon">경도</label>
-                <input type="number" id="a-sun-lon" min="-180" max="180" step="0.01" value="126.98" inputmode="decimal">
-              </div>
-            </div>
-            <div class="field-group inner-group">
-              <label class="field-label" for="a-sun-tz">시간대 (UTC 기준, 한국 +9)</label>
-              <input type="number" id="a-sun-tz" min="-12" max="14" step="0.5" value="9" inputmode="decimal">
-            </div>
-          </details>
-        </div>
-
-        <div class="details-stack" id="a-sun-details"></div>
-      </div>
-
-      <!-- A3. 사진 분석 코치 -->
-      <div class="subview" id="a-sub-coach" hidden>
-        <div class="sticky-answer" id="a-coach-sticky" aria-live="polite"></div>
-        <div class="coach-upload">
-          <button type="button" class="coach-upload-btn" id="a-coach-file-btn"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-frame"/></svg><span>a7C II 사진 불러오기 (JPEG)</span></button>
-          <input type="file" id="a-coach-file" accept="image/jpeg,image/*" hidden>
-          <canvas id="a-coach-preview" class="coach-preview" hidden></canvas>
-          <div class="hint-line" id="a-coach-file-status">기기 안에서만 분석 · 외부 전송 없음</div>
-        </div>
-        <div class="result-card" id="a-coach-result"></div>
-
-        <div class="panel">
-          <div class="field-group">
-            <label class="field-label">촬영 목적</label>
-            <div class="seg-control" id="a-coach-goal-group" role="radiogroup" aria-label="촬영 목적">
-              <button type="button" class="seg-btn" data-goal="auto">자동</button>
-              <button type="button" class="seg-btn" data-goal="portrait">인물</button>
-              <button type="button" class="seg-btn" data-goal="landscape">풍경 · 여행</button>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label">촬영 시 장착 필터</label>
-            <div class="chip-wrap chips-2" id="a-coach-filter-group"></div>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label">크리에이티브 룩</label>
-            <div class="chip-wrap chips-6" id="a-coach-look-chips"></div>
-            <details class="fine-drawer">
-              <summary><span class="fine-label">전체 <span id="a-coach-look-count">10</span>종 룩</span><span class="fine-val" id="a-coach-look-fine-val">FL</span></summary>
-              <div class="inner-group">
-                <select id="a-coach-look-select" class="select-input" aria-label="기준 크리에이티브 룩 전체 선택"></select>
-              </div>
-            </details>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label">영상 추천 기준</label>
-            <div class="seg-control seg-stack" id="a-coach-vprof-group"></div>
-            <div class="chip-wrap chips-3" id="a-coach-vfps-chips">
-              <button type="button" class="chip" data-fps="24">24p</button>
+            <div class="chip-grid cols-4" id="c-fps-chips">
+              <button type="button" class="chip active" data-fps="24">24p</button>
               <button type="button" class="chip" data-fps="30">30p</button>
               <button type="button" class="chip" data-fps="60">60p</button>
+              <button type="button" class="chip" data-fps="120">120p</button>
+            </div>
+            <div class="seg-control seg-sub" id="c-profile-bar" role="group" aria-label="영상 색감">
+              <span class="seg-thumb" aria-hidden="true"></span>
+              <button type="button" class="seg-btn active" data-profile="slog3" aria-pressed="true">S-Log3 (ISO 800)</button>
+              <button type="button" class="seg-btn" data-profile="std" aria-pressed="false">표준 · S-Cinetone</button>
             </div>
           </div>
 
-          <details class="compact-details">
-            <summary>EXIF 없는 사진 · 노출 직접 입력</summary>
-            <div class="form-grid-2 inner-group">
-              <div class="field-group">
-                <label class="field-label" for="a-coach-man-ap">조리개</label>
-                <select id="a-coach-man-ap" class="select-input"></select>
+          <div class="ctrl-group">
+            <div class="ctrl-head">
+              <span class="ctrl-label">조리개</span>
+              <span class="ctrl-val" id="c-ap-val">f/2.8</span>
+            </div>
+            <div class="chip-wrap" id="c-aperture-chips"></div>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-head">
+              <span class="ctrl-label">지금 밝기</span>
+              <span class="ctrl-val" id="c-ev-val">맑은 대낮 · EV 15</span>
+            </div>
+            <div class="chip-grid cols-3" id="c-ev-chips">
+              <button type="button" class="chip chip-tall active" data-ev="15"><span>맑은 대낮</span><small>EV 15</small></button>
+              <button type="button" class="chip chip-tall" data-ev="13.5"><span>구름 낀 날</span><small>EV 13.5</small></button>
+              <button type="button" class="chip chip-tall" data-ev="12"><span>흐린 야외</span><small>EV 12</small></button>
+              <button type="button" class="chip chip-tall" data-ev="10"><span>노을 · 그늘</span><small>EV 10</small></button>
+              <button type="button" class="chip chip-tall" data-ev="8"><span>밝은 실내</span><small>EV 8</small></button>
+              <button type="button" class="chip chip-tall" data-ev="6.5"><span>어두운 실내</span><small>EV 6.5</small></button>
+            </div>
+          </div>
+        </div>
+
+        <details class="clean-drawer" id="c-details-drawer">
+          <summary>
+            <span>세부 조절 · 상세 해설</span>
+            <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+          </summary>
+          <div class="drawer-body">
+            <div class="fine-row">
+              <span class="fine-label">1/3스톱 조리개</span>
+              <select id="c-aperture" class="clean-select" aria-label="1/3스톱 조리개"></select>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">밝기 미세 조절</span>
+              <div class="stepper">
+                <button type="button" class="step-btn" id="c-ev-minus">−0.5</button>
+                <span class="step-val" id="c-ev-fine">EV 15.0</span>
+                <button type="button" class="step-btn" id="c-ev-plus">+0.5</button>
               </div>
-              <div class="field-group">
-                <label class="field-label" for="a-coach-man-sh">셔터</label>
-                <select id="a-coach-man-sh" class="select-input"></select>
-              </div>
             </div>
-            <div class="field-group inner-group">
-              <label class="field-label" for="a-coach-man-iso">ISO</label>
-              <select id="a-coach-man-iso" class="select-input"></select>
+            <div class="fine-row">
+              <span class="fine-label">PAL 25p 모드</span>
+              <button type="button" class="mini-btn" id="c-fps-25">25p 적용</button>
             </div>
-            <button type="button" class="step-btn" id="a-coach-man-apply" style="width:100%">수동값으로 재계산</button>
-          </details>
-        </div>
-      </div>
-    </section>
-
-    <!-- B. 둘 다 선명 -->
-    <section class="view" id="view-tab-b" aria-label="둘 다 선명 심도 풀이">
-      <div class="sticky-answer" id="b-sticky" aria-live="polite"></div>
-      <div class="result-card is-fixed readout-b" id="b-result"></div>
-
-      <div class="panel">
-        <div class="field-group">
-          <label class="field-label">센서</label>
-          <div class="seg-control" id="b-crop-group" role="radiogroup" aria-label="센서 영역"></div>
-        </div>
-
-        <div class="field-group">
-          <div class="field-head">
-            <label class="field-label" for="b-focal-range" id="b-focal-label">초점거리</label>
-            <span class="field-value" id="b-focal-display">35 mm</span>
-          </div>
-          <div class="chip-wrap chips-5" id="b-focal-chips"></div>
-          <input type="range" id="b-focal-range" min="35" max="100" step="1" value="35">
-          <div class="hint-line" id="b-min-focus-hint"></div>
-        </div>
-
-        <div class="field-group">
-          <div class="field-head">
-            <label class="field-label" for="b-subject-input">인물 거리</label>
-            <span class="field-value" id="b-subject-display">2.0 m</span>
-          </div>
-          <div class="chip-wrap chips-5" id="b-subject-chips">
-            <button type="button" class="chip" data-val="1">1m</button>
-            <button type="button" class="chip" data-val="1.5">1.5m</button>
-            <button type="button" class="chip" data-val="2">2m</button>
-            <button type="button" class="chip" data-val="3">3m</button>
-            <button type="button" class="chip" data-val="5">5m</button>
-          </div>
-          <div class="stepper-row">
-            <button type="button" class="step-btn" id="b-sub-minus" aria-label="인물 거리 줄이기">−0.5m</button>
-            <input type="number" id="b-subject-input" min="0.1" max="200" step="0.1" value="2" inputmode="decimal">
-            <button type="button" class="step-btn" id="b-sub-plus" aria-label="인물 거리 늘리기">+0.5m</button>
-          </div>
-        </div>
-
-        <div class="field-group">
-          <div class="field-head">
-            <label class="field-label" for="b-bg-input">배경 거리</label>
-            <span class="field-value" id="b-bg-display">10.0 m</span>
-          </div>
-          <div class="chip-wrap chips-5" id="b-bg-chips">
-            <button type="button" class="chip" data-val="5">5m</button>
-            <button type="button" class="chip" data-val="10">10m</button>
-            <button type="button" class="chip" data-val="20">20m</button>
-            <button type="button" class="chip" data-val="50">50m</button>
-            <button type="button" class="chip" data-val="inf">∞</button>
-          </div>
-          <div class="stepper-row" id="b-bg-stepper">
-            <button type="button" class="step-btn" id="b-bg-minus" aria-label="배경 거리 줄이기">−1m</button>
-            <input type="number" id="b-bg-input" min="0.5" max="1000" step="0.5" value="10" inputmode="decimal">
-            <button type="button" class="step-btn" id="b-bg-plus" aria-label="배경 거리 늘리기">+1m</button>
-          </div>
-        </div>
-
-        <details class="fine-drawer">
-          <summary><span class="fine-label">착란원 (CoC)</span><span class="fine-val" id="b-coc-summary">0.030mm</span></summary>
-          <div class="field-group inner-group">
-            <div class="chip-wrap chips-3" id="b-coc-chips">
-              <button type="button" class="chip" data-val="0.03">0.030 표준</button>
-              <button type="button" class="chip" data-val="0.02">0.020 엄격</button>
-              <button type="button" class="chip" data-val="0.015">0.015 확대</button>
-            </div>
-            <input type="number" id="b-coc-input" min="0.005" max="0.06" step="0.001" value="0.03" inputmode="decimal" aria-label="착란원 직접 입력">
+            <div class="details-copy" id="c-details-body"></div>
           </div>
         </details>
       </div>
 
-      <div class="details-stack" id="b-details"></div>
-    </section>
+      <!-- Mode 2: 둘다 선명 (피사체 + 배경) -->
+      <div class="mode-panel" id="panel-sharp" hidden>
+        <div class="sticky-answer" id="b-sticky" aria-hidden="true"></div>
+        <section class="answer-card answer-sharp" id="b-result" aria-live="polite"></section>
 
-    <!-- C. 영상 셔터 고정 -->
-    <section class="view" id="view-tab-c" aria-label="영상 셔터 고정 도우미">
-      <div class="sticky-answer" id="c-sticky" aria-live="polite"></div>
-      <div class="result-card is-fixed readout-c" id="c-result"></div>
-
-      <div class="panel">
-        <div class="field-group">
-          <label class="field-label">프레임레이트</label>
-          <div class="chip-wrap chips-5" id="c-fps-chips"></div>
-        </div>
-
-        <div class="field-group">
-          <label class="field-label">색 방식</label>
-          <div class="seg-control" id="c-profile-group"></div>
-        </div>
-
-        <div class="field-group">
-          <div class="field-head">
-            <label class="field-label">조리개</label>
-            <span class="field-value" id="c-aperture-display">f/2.8</span>
-          </div>
-          <div class="chip-wrap" id="c-aperture-chips"></div>
-          <details class="fine-drawer">
-            <summary><span class="fine-label">1/3스톱 미세 선택</span><span class="fine-val" id="c-ap-fine-val">f/2.8</span></summary>
-            <div class="inner-group">
-              <select id="c-aperture-select" class="select-input" aria-label="조리개 미세 선택"></select>
+        <div class="control-stack">
+          <div class="ctrl-group">
+            <div class="ctrl-head">
+              <span class="ctrl-label">화각 (줌)</span>
+              <span class="ctrl-val" id="b-focal-val">35mm</span>
             </div>
-          </details>
-        </div>
-
-        <div class="field-group">
-          <div class="field-head">
-            <label class="field-label" for="c-ev-range">장면 밝기</label>
-            <span class="field-value" id="c-ev-display">EV 15.0</span>
-          </div>
-          <div class="chip-wrap chips-3" id="c-ev-chips"></div>
-          <div class="stepper-row">
-            <button type="button" class="step-btn" id="c-ev-minus" aria-label="EV 0.5 낮추기">−0.5</button>
-            <input type="range" id="c-ev-range" min="0" max="17" step="0.5" value="15">
-            <button type="button" class="step-btn" id="c-ev-plus" aria-label="EV 0.5 높이기">+0.5</button>
-          </div>
-        </div>
-
-        <details class="compact-details">
-          <summary>셔터 규칙 · CPL 감광 · 별도 ND</summary>
-          <div class="field-group inner-group">
-            <label class="field-label">CPL 추가 감광 추정</label>
-            <div class="seg-control" id="c-cpl-group"></div>
-          </div>
-          <div class="field-group inner-group">
-            <label class="field-label">셔터 규칙</label>
-            <div class="seg-control" id="c-shutter-rule-group">
-              <button type="button" class="seg-btn" data-val="180">180° 자동</button>
-              <button type="button" class="seg-btn" data-val="custom">직접 선택</button>
+            <div class="chip-grid cols-4" id="b-focal-chips">
+              <button type="button" class="chip active" data-focal="35">35mm</button>
+              <button type="button" class="chip" data-focal="50">50mm</button>
+              <button type="button" class="chip" data-focal="70">70mm</button>
+              <button type="button" class="chip" data-focal="100">100mm</button>
             </div>
-            <select id="c-shutter-custom" class="select-input" hidden aria-label="셔터 속도 직접 선택"></select>
           </div>
-          <div class="field-group inner-group">
-            <label class="field-label" for="c-avail-nd">별도 고정 ND 대안</label>
-            <select id="c-avail-nd" class="select-input"></select>
+
+          <div class="ctrl-group">
+            <div class="ctrl-head">
+              <span class="ctrl-label">가까운 사람</span>
+              <span class="ctrl-val" id="b-sub-val">2.0m</span>
+            </div>
+            <div class="chip-grid cols-4" id="b-sub-chips">
+              <button type="button" class="chip" data-sub="1">1m</button>
+              <button type="button" class="chip active" data-sub="2">2m</button>
+              <button type="button" class="chip" data-sub="3">3m</button>
+              <button type="button" class="chip" data-sub="5">5m</button>
+            </div>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-head">
+              <span class="ctrl-label">뒤 배경</span>
+              <span class="ctrl-val" id="b-bg-val">10.0m</span>
+            </div>
+            <div class="chip-grid cols-4" id="b-bg-chips">
+              <button type="button" class="chip" data-bg="5">5m</button>
+              <button type="button" class="chip active" data-bg="10">10m</button>
+              <button type="button" class="chip" data-bg="20">20m</button>
+              <button type="button" class="chip" data-bg="inf">무한대 ∞</button>
+            </div>
+          </div>
+        </div>
+
+        <details class="clean-drawer" id="b-details-drawer">
+          <summary>
+            <span>직접 거리 입력 · 크롭 · 해설</span>
+            <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+          </summary>
+          <div class="drawer-body">
+            <div class="fine-row">
+              <span class="fine-label">센서 모드</span>
+              <div class="chip-grid cols-2 mini-grid" id="b-crop-chips">
+                <button type="button" class="chip active" data-crop-mode="ff">풀프레임</button>
+                <button type="button" class="chip" data-crop-mode="s35">Super35</button>
+              </div>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">가까운 거리 (m)</span>
+              <input type="number" id="b-subject-input" class="clean-input" min="0.22" max="500" step="0.1" value="2">
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">배경 거리 (m)</span>
+              <input type="number" id="b-bg-input" class="clean-input" min="0.5" max="1000" step="0.5" value="10">
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">허용 착란원 (mm)</span>
+              <input type="number" id="b-coc-input" class="clean-input" min="0.01" max="0.06" step="0.005" value="0.03">
+            </div>
+            <div class="details-copy" id="b-details-body"></div>
           </div>
         </details>
       </div>
 
-      <div class="details-stack" id="c-details"></div>
-    </section>
+      <!-- Mode 3: 역광 · 하늘 -->
+      <div class="mode-panel" id="panel-backlight" hidden>
+        <div class="sticky-answer" id="a-sticky" aria-hidden="true"></div>
+        <section class="answer-card answer-backlight" id="a-result" aria-live="polite"></section>
 
-    <!-- D. 기본 계산기 -->
-    <section class="view" id="view-tab-d" aria-label="기본 계산기">
-      <div class="seg-control subtab-bar" id="d-subtab-bar">
-        <button type="button" class="seg-btn" data-sub="exp">노출 · EV</button>
-        <button type="button" class="seg-btn" data-sub="dof">심도</button>
-        <button type="button" class="seg-btn" data-sub="fov">화각</button>
+        <div class="control-stack">
+          <div class="ctrl-group">
+            <div class="ctrl-head">
+              <span class="ctrl-label">촬영 방식</span>
+              <span class="ctrl-val" id="a-mode-val">사진 RAW</span>
+            </div>
+            <div class="chip-grid cols-3" id="a-mode-chips">
+              <button type="button" class="chip active" data-mode="photo_raw">사진 RAW</button>
+              <button type="button" class="chip" data-mode="video_slog3">영상 S-Log3</button>
+              <button type="button" class="chip" data-mode="video_std">영상 표준</button>
+            </div>
+          </div>
+
+          <div class="ctrl-group">
+            <div class="ctrl-head">
+              <span class="ctrl-label">하늘과 인물 밝기 차이</span>
+              <span class="ctrl-val" id="a-diff-val">역광 · +5.0스톱</span>
+            </div>
+            <div class="slider-wrap">
+              <input type="range" id="a-diff-range" min="0" max="9" step="0.5" value="5" aria-label="하늘과 인물 밝기 차이">
+              <div class="slider-ends"><span>비슷함</span><span>강한 역광</span></div>
+            </div>
+            <div class="chip-grid cols-4" id="a-preset-chips">
+              <button type="button" class="chip" data-diff="2">비슷함</button>
+              <button type="button" class="chip" data-diff="3.5">맑은 날</button>
+              <button type="button" class="chip active" data-diff="5">역광</button>
+              <button type="button" class="chip" data-diff="7">강한 역광</button>
+            </div>
+          </div>
+
+          <div class="action-list" id="a-solutions" aria-live="polite"></div>
+        </div>
+
+        <details class="clean-drawer" id="a-details-drawer">
+          <summary>
+            <span>지브라 기준 · 상세 해설</span>
+            <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+          </summary>
+          <div class="drawer-body">
+            <div class="details-copy" id="a-details-body"></div>
+          </div>
+        </details>
       </div>
 
-      <!-- D1. 노출 -->
-      <div class="subview" id="d-sub-exp">
-        <div class="sticky-answer" id="d-exp-sticky" aria-live="polite"></div>
-        <div class="result-card is-fixed readout-exp" id="d-exp-result"></div>
-        <div class="panel">
-          <div class="field-group">
-            <label class="field-label">촬영 모드</label>
-            <div class="seg-control" id="d-exp-mode">
-              <button type="button" class="seg-btn" data-val="photo_mech">기계식</button>
-              <button type="button" class="seg-btn" data-val="photo_elec">전자식</button>
-              <button type="button" class="seg-btn" data-val="movie">영상</button>
+      <!-- Compact Quick Presets Strip -->
+      <section class="preset-strip" aria-label="빠른 상황 프리셋">
+        <div class="ctrl-head">
+          <span class="ctrl-label">자주 쓰는 상황</span>
+          <button type="button" class="text-action" id="btn-save-preset">
+            <svg aria-hidden="true"><use href="#i-plus"/></svg>
+            <span>현재 세팅 저장</span>
+          </button>
+        </div>
+        <div class="chip-grid cols-2" id="quick-preset-grid"></div>
+        <div class="user-presets" id="user-presets-list" hidden></div>
+      </section>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 2: 사진 코치 (ARW · JPG 1탭 분석 — 한 화면 완결)         -->
+    <!-- ========================================================= -->
+    <section class="view" id="view-coach" aria-label="사진 분석 코치" hidden>
+      <input type="file" id="a-coach-file" accept=".arw,.ARW,image/jpeg,image/png,image/webp,image/*" hidden>
+
+      <!-- Empty State -->
+      <div class="coach-empty" id="coach-empty">
+        <div class="empty-ico" aria-hidden="true">
+          <svg><use href="#i-photo"/></svg>
+        </div>
+        <h2 class="empty-title">사진을 올리면 바로<br>최적 세팅을 알려드려요</h2>
+        <p class="empty-sub">소니 a7C II RAW(.ARW) · JPG 모두<br>인터넷 없이 기기 안에서 바로 분석합니다.</p>
+        <button type="button" class="primary-cta" id="a-coach-pick-btn">
+          <svg aria-hidden="true"><use href="#i-upload"/></svg>
+          <span>사진 선택 (ARW · JPG)</span>
+        </button>
+        <p class="inline-error" id="coach-empty-error" hidden></p>
+      </div>
+
+      <!-- Loaded State (Fits cleanly in one viewport!) -->
+      <div class="coach-loaded" id="coach-loaded" hidden>
+        <div class="photo-strip">
+          <img id="a-coach-preview" class="photo-thumb" alt="분석한 사진 미리보기">
+          <div class="photo-meta">
+            <div class="photo-name-row">
+              <span class="fmt-pill" id="coach-fmt-pill">JPG</span>
+              <span class="photo-name" id="coach-filename">DSC00886.JPG</span>
+            </div>
+            <div class="photo-exif-line" id="a-coach-file-status">100mm · f/8 · 1/125 · ISO 100</div>
+          </div>
+          <button type="button" class="mini-btn" id="a-coach-repick-btn">바꾸기</button>
+        </div>
+
+        <p class="inline-error" id="coach-error-banner" hidden></p>
+
+        <section class="answer-card answer-coach" id="a-coach-result" aria-live="polite"></section>
+
+        <div class="control-stack">
+          <div class="ctrl-group">
+            <div class="ctrl-head">
+              <span class="ctrl-label">촬영 목적</span>
+              <span class="ctrl-val" id="coach-goal-val">자동</span>
+            </div>
+            <div class="chip-grid cols-3" id="a-coach-goal-chips">
+              <button type="button" class="chip active" data-goal="auto">자동</button>
+              <button type="button" class="chip" data-goal="portrait">인물</button>
+              <button type="button" class="chip" data-goal="landscape">풍경</button>
             </div>
           </div>
 
-          <div class="field-group">
-            <label class="field-label">구할 값</label>
-            <div class="seg-control" id="d-exp-solvefor">
-              <button type="button" class="seg-btn" data-val="ev">EV</button>
-              <button type="button" class="seg-btn" data-val="aperture">조리개</button>
-              <button type="button" class="seg-btn" data-val="shutter">셔터</button>
-              <button type="button" class="seg-btn" data-val="iso">ISO</button>
+          <div class="ctrl-group">
+            <div class="ctrl-head">
+              <span class="ctrl-label">촬영 시 끼웠던 필터</span>
+              <span class="ctrl-val" id="coach-filter-val">없음</span>
             </div>
-          </div>
-
-          <div class="form-grid-2">
-            <div class="field-group" id="d-wrap-ev">
-              <label class="field-label" for="d-exp-ev">EV100</label>
-              <input type="number" id="d-exp-ev" min="-4" max="20" step="0.5" value="15" inputmode="decimal">
-            </div>
-            <div class="field-group" id="d-wrap-aperture">
-              <label class="field-label" for="d-exp-aperture">조리개</label>
-              <select id="d-exp-aperture" class="select-input"></select>
-            </div>
-            <div class="field-group" id="d-wrap-shutter">
-              <label class="field-label" for="d-exp-shutter">셔터</label>
-              <select id="d-exp-shutter" class="select-input"></select>
-            </div>
-            <div class="field-group" id="d-wrap-iso">
-              <label class="field-label" for="d-exp-iso">ISO</label>
-              <select id="d-exp-iso" class="select-input"></select>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="d-exp-nd">ND 필터</label>
-            <select id="d-exp-nd" class="select-input"></select>
-          </div>
-
-          <div id="d-exp-movie-opts" class="movie-opts-foot" hidden>
-            <div class="field-group">
-              <label class="field-label">영상 색 방식</label>
-              <div class="seg-control" id="d-exp-profile"></div>
-            </div>
-            <div class="field-group">
-              <label class="field-label">프레임레이트</label>
-              <div class="chip-wrap chips-5" id="d-exp-fps"></div>
+            <div class="chip-grid cols-4" id="a-coach-filter-chips">
+              <button type="button" class="chip active" data-filter="0">없음</button>
+              <button type="button" class="chip" data-filter="2.8">ND 약</button>
+              <button type="button" class="chip" data-filter="4.5">ND 중</button>
+              <button type="button" class="chip" data-filter="6.3">ND 강</button>
             </div>
           </div>
         </div>
-        <div class="details-stack" id="d-exp-details"></div>
-      </div>
 
-      <!-- D2. 심도 -->
-      <div class="subview" id="d-sub-dof" hidden>
-        <div class="sticky-answer" id="d-dof-sticky" aria-live="polite"></div>
-        <div class="result-card is-fixed readout-dof" id="d-dof-result"></div>
-        <div class="panel">
-          <div class="field-group">
-            <label class="field-label">센서</label>
-            <div class="seg-control" id="d-dof-crop-group"></div>
-          </div>
-          <div class="field-group">
-            <div class="field-head">
-              <label class="field-label" for="d-dof-focal">초점거리</label>
-              <span class="field-value" id="d-dof-focal-val">35 mm</span>
-            </div>
-            <div class="chip-wrap chips-5" id="d-dof-focal-chips"></div>
-            <input type="range" id="d-dof-focal" min="35" max="100" step="1" value="35">
-            <div class="hint-line" id="d-dof-min-focus-hint"></div>
-          </div>
-          <div class="form-grid-2">
-            <div class="field-group">
-              <label class="field-label" for="d-dof-aperture">조리개</label>
-              <select id="d-dof-aperture" class="select-input"></select>
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="d-dof-dist">초점 거리 (m)</label>
-              <input type="number" id="d-dof-dist" min="0.1" max="500" step="0.1" value="2" inputmode="decimal">
-            </div>
-          </div>
-          <div class="field-group">
-            <label class="field-label" for="d-dof-coc">착란원 CoC (mm)</label>
-            <input type="number" id="d-dof-coc" min="0.005" max="0.06" step="0.001" value="0.03" inputmode="decimal">
-          </div>
-        </div>
-        <div class="details-stack" id="d-dof-details"></div>
-      </div>
+        <details class="clean-drawer" id="coach-hist-drawer">
+          <summary>
+            <span>히스토그램 · 촬영 정보 자세히</span>
+            <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+          </summary>
+          <div class="drawer-body" id="coach-hist-body"></div>
+        </details>
 
-      <!-- D3. 화각 -->
-      <div class="subview" id="d-sub-fov" hidden>
-        <div class="sticky-answer" id="d-fov-sticky" aria-live="polite"></div>
-        <div class="result-card is-fixed readout-fov" id="d-fov-result"></div>
-        <div class="panel">
-          <div class="field-group">
-            <label class="field-label">센서 · 비율</label>
-            <div class="chip-wrap chips-2" id="d-fov-mode"></div>
-          </div>
-          <div class="field-group">
-            <div class="field-head">
-              <label class="field-label" for="d-fov-focal">초점거리</label>
-              <span class="field-value" id="d-fov-focal-val">35 mm</span>
+        <details class="clean-drawer" id="coach-adv-drawer">
+          <summary>
+            <span>룩 직접 고르기 · 고급 설정</span>
+            <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+          </summary>
+          <div class="drawer-body">
+            <div class="fine-row">
+              <span class="fine-label">크리에이티브 룩</span>
+              <select id="a-coach-look-select" class="clean-select" aria-label="크리에이티브 룩 선택"></select>
             </div>
-            <div class="chip-wrap chips-5" id="d-fov-focal-chips"></div>
-            <input type="range" id="d-fov-focal" min="35" max="100" step="1" value="35">
-            <div class="hint-line" id="d-fov-min-focus-hint"></div>
-          </div>
-          <div class="field-group">
-            <label class="field-label" for="d-fov-dist">피사체 거리 (m)</label>
-            <div class="stepper-row">
-              <button type="button" class="step-btn" id="d-fov-minus">−1m</button>
-              <input type="number" id="d-fov-dist" min="0.2" max="500" step="0.5" value="3" inputmode="decimal">
-              <button type="button" class="step-btn" id="d-fov-plus">+1m</button>
+            <div class="fine-row">
+              <span class="fine-label">영상 추천 색감</span>
+              <div class="chip-grid cols-2 mini-grid" id="a-coach-vprofile-chips">
+                <button type="button" class="chip active" data-vprofile="slog3">S-Log3</button>
+                <button type="button" class="chip" data-vprofile="std">표준</button>
+              </div>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">영상 프레임</span>
+              <div class="chip-grid cols-3 mini-grid" id="a-coach-vfps-chips">
+                <button type="button" class="chip active" data-vfps="24">24p</button>
+                <button type="button" class="chip" data-vfps="30">30p</button>
+                <button type="button" class="chip" data-vfps="60">60p</button>
+              </div>
+            </div>
+            <div class="manual-exif-box" id="a-coach-manual-box">
+              <div class="manual-title">EXIF 없는 사진용 수동 노출</div>
+              <div class="fine-row">
+                <span class="fine-label">조리개</span>
+                <select id="a-coach-manual-ap" class="clean-select" aria-label="수동 조리개"></select>
+              </div>
+              <div class="fine-row">
+                <span class="fine-label">셔터 속도</span>
+                <select id="a-coach-manual-shutter" class="clean-select" aria-label="수동 셔터 속도"></select>
+              </div>
+              <div class="fine-row">
+                <span class="fine-label">ISO</span>
+                <select id="a-coach-manual-iso" class="clean-select" aria-label="수동 ISO"></select>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="details-stack" id="d-fov-details"></div>
+        </details>
       </div>
     </section>
 
-    <!-- E. 내 장비 -->
-    <section class="view" id="view-tab-e" aria-label="내 장비 스펙">
-      <div id="e-gear-content"></div>
+    <!-- ========================================================= -->
+    <!-- TAB 3: 태양 · 도구 (골든아워/CPL + 접이식 계산기/장비)        -->
+    <!-- ========================================================= -->
+    <section class="view" id="view-tools" aria-label="태양 나침반과 도구" hidden>
+      <div class="sticky-answer" id="a-sun-sticky" aria-hidden="true"></div>
+      <section class="answer-card answer-sun" id="a-sun-result" aria-live="polite"></section>
+
+      <div class="control-stack">
+        <div class="ctrl-group">
+          <div class="ctrl-head">
+            <span class="ctrl-label">위치</span>
+            <button type="button" class="text-action" id="a-sun-gps-btn">현재 위치 (GPS)</button>
+          </div>
+          <div class="chip-grid cols-4" id="a-sun-city-chips">
+            <button type="button" class="chip active" data-city="seoul">서울</button>
+            <button type="button" class="chip" data-city="jeju">제주</button>
+            <button type="button" class="chip" data-city="tokyo">도쿄</button>
+            <button type="button" class="chip" data-city="osaka">오사카</button>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-head">
+            <span class="ctrl-label">시간</span>
+            <div class="head-right-inline">
+              <span class="ctrl-val" id="a-sun-time-val">16:30</span>
+              <button type="button" class="text-action" id="a-sun-now-btn">지금</button>
+            </div>
+          </div>
+          <div class="slider-wrap">
+            <input type="range" id="a-sun-time" min="0" max="1435" step="5" value="990" aria-label="시각 선택">
+            <div class="slider-ends"><span>00:00</span><span>12:00</span><span>23:55</span></div>
+          </div>
+        </div>
+
+        <div class="action-pair">
+          <button type="button" class="secondary-btn" id="a-sun-compass-btn">
+            <svg aria-hidden="true"><use href="#i-compass"/></svg>
+            <span>실시간 나침반</span>
+          </button>
+          <button type="button" class="secondary-btn" id="a-sun-apply-c">영상 탭에 밝기 전달</button>
+        </div>
+      </div>
+
+      <details class="clean-drawer" id="sun-more-drawer">
+        <summary>
+          <span>다른 도시 · 날짜 · 좌표 설정</span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="drawer-body">
+          <div class="fine-row">
+            <span class="fine-label">전체 도시 (16곳)</span>
+            <select id="a-sun-city" class="clean-select" aria-label="도시 선택"></select>
+          </div>
+          <div class="fine-row">
+            <span class="fine-label">날짜</span>
+            <input type="date" id="a-sun-date" class="clean-input">
+          </div>
+          <div class="fine-row">
+            <span class="fine-label">위도 / 경도</span>
+            <div class="coord-pair">
+              <input type="number" id="a-sun-lat" class="clean-input" step="0.0001" aria-label="위도">
+              <input type="number" id="a-sun-lon" class="clean-input" step="0.0001" aria-label="경도">
+            </div>
+          </div>
+          <div class="fine-row">
+            <span class="fine-label">시간대 (분, UTC+)</span>
+            <input type="number" id="a-sun-tz" class="clean-input" step="30" aria-label="시간대">
+          </div>
+        </div>
+      </details>
+
+      <div class="section-divider" aria-hidden="true"></div>
+
+      <!-- Collapsible Power Tool 1: Manual Calculator -->
+      <details class="clean-drawer tool-accordion" id="tool-calc-drawer">
+        <summary>
+          <span>수동 계산기 (노출 · 심도 · 화각)</span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="drawer-body">
+          <div class="seg-control seg-sub" id="d-subtab-bar" role="group" aria-label="수동 계산기 모드">
+            <span class="seg-thumb" aria-hidden="true"></span>
+            <button type="button" class="seg-btn active" data-dsub="exp" aria-pressed="true">노출</button>
+            <button type="button" class="seg-btn" data-dsub="dof" aria-pressed="false">심도</button>
+            <button type="button" class="seg-btn" data-dsub="fov" aria-pressed="false">화각</button>
+          </div>
+
+          <!-- D1: Exposure -->
+          <div id="d-sub-exp">
+            <div class="mini-answer" id="d-exp-result" aria-live="polite"></div>
+            <div class="fine-row">
+              <span class="fine-label">촬영 모드</span>
+              <select id="d-exp-mode" class="clean-select" aria-label="촬영 모드">
+                <option value="photo_mech">사진 (기계셔터)</option>
+                <option value="photo_elec">사진 (전자셔터)</option>
+                <option value="movie">영상</option>
+              </select>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">구할 값</span>
+              <select id="d-exp-solve" class="clean-select" aria-label="구할 값">
+                <option value="ev">장면 밝기 (EV100)</option>
+                <option value="shutter">필요 셔터</option>
+                <option value="aperture">필요 조리개</option>
+                <option value="iso">필요 ISO</option>
+              </select>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">조리개</span>
+              <select id="d-exp-aperture" class="clean-select" aria-label="계산기 조리개"></select>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">셔터 속도</span>
+              <select id="d-exp-shutter" class="clean-select" aria-label="계산기 셔터"></select>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">ISO</span>
+              <select id="d-exp-iso" class="clean-select" aria-label="계산기 ISO"></select>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">EV100</span>
+              <input type="number" id="d-exp-ev" class="clean-input" step="0.5" value="15">
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">ND 감광 (스톱)</span>
+              <input type="number" id="d-exp-nd" class="clean-input" min="0" max="15" step="0.5" value="0">
+            </div>
+            <div id="d-exp-movie-opts" hidden>
+              <div class="fine-row">
+                <span class="fine-label">영상 색감</span>
+                <select id="d-exp-profile" class="clean-select" aria-label="영상 색감">
+                  <option value="slog3">S-Log3 (ISO 800)</option>
+                  <option value="std">표준 (ISO 100)</option>
+                </select>
+              </div>
+              <div class="fine-row">
+                <span class="fine-label">영상 프레임</span>
+                <select id="d-exp-fps" class="clean-select" aria-label="영상 프레임">
+                  <option value="24">24p</option>
+                  <option value="30">30p</option>
+                  <option value="60">60p</option>
+                  <option value="120">120p</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- D2: DoF -->
+          <div id="d-sub-dof" hidden>
+            <div class="mini-answer" id="d-dof-result" aria-live="polite"></div>
+            <div class="chip-grid cols-4 mini-grid" id="d-dof-focal-chips">
+              <button type="button" class="chip active" data-focal="35">35mm</button>
+              <button type="button" class="chip" data-focal="50">50mm</button>
+              <button type="button" class="chip" data-focal="70">70mm</button>
+              <button type="button" class="chip" data-focal="100">100mm</button>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">조리개</span>
+              <select id="d-dof-aperture" class="clean-select" aria-label="심도 조리개"></select>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">초점 거리 (m)</span>
+              <input type="number" id="d-dof-dist" class="clean-input" min="0.22" max="500" step="0.1" value="2">
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">센서</span>
+              <select id="d-dof-crop" class="clean-select" aria-label="심도 센서">
+                <option value="ff">풀프레임</option>
+                <option value="s35">Super35</option>
+              </select>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">착란원 (mm)</span>
+              <input type="number" id="d-dof-coc" class="clean-input" min="0.01" max="0.06" step="0.005" value="0.03">
+            </div>
+          </div>
+
+          <!-- D3: FOV -->
+          <div id="d-sub-fov" hidden>
+            <div class="mini-answer" id="d-fov-result" aria-live="polite"></div>
+            <div class="chip-grid cols-4 mini-grid" id="d-fov-focal-chips">
+              <button type="button" class="chip active" data-focal="35">35mm</button>
+              <button type="button" class="chip" data-focal="50">50mm</button>
+              <button type="button" class="chip" data-focal="70">70mm</button>
+              <button type="button" class="chip" data-focal="100">100mm</button>
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">촬영 거리 (m)</span>
+              <input type="number" id="d-fov-dist" class="clean-input" min="0.22" max="500" step="0.1" value="3">
+            </div>
+            <div class="fine-row">
+              <span class="fine-label">비율 / 센서</span>
+              <div class="coord-pair">
+                <select id="d-fov-aspect" class="clean-select" aria-label="화면 비율">
+                  <option value="3:2">3:2 사진</option>
+                  <option value="16:9">16:9 영상</option>
+                </select>
+                <select id="d-fov-crop" class="clean-select" aria-label="화각 센서">
+                  <option value="ff">풀프레임</option>
+                  <option value="s35">Super35</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <!-- Collapsible Power Tool 2: My Gear Specs -->
+      <details class="clean-drawer tool-accordion" id="tool-gear-drawer">
+        <summary>
+          <span>내 장비 스펙 (a7C II · 35-100 · H&Y)</span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="drawer-body" id="gear-spec-body"></div>
+      </details>
     </section>
+
   </main>
 
-  <div class="app-toast" id="app-toast" role="status" aria-live="polite" hidden>
+  <!-- Floating Glass Toast (Undo / Status Feedback) -->
+  <div class="app-toast" id="app-toast" role="status" aria-live="polite" aria-atomic="true">
     <span class="toast-msg" id="toast-msg"></span>
     <button type="button" class="toast-undo" id="toast-undo" hidden>되돌리기</button>
   </div>
 
-  <nav class="bottom-nav" aria-label="주요 탭">
-    <button type="button" class="nav-btn" data-tab="tab-a">
-      <svg class="nav-ico" aria-hidden="true" focusable="false"><use href="#i-dr"/></svg>
-      <span class="nav-label">하늘·인물</span>
+  <!-- 3-Tab Floating iOS Liquid Glass Dock -->
+  <nav class="bottom-nav" id="bottom-nav" aria-label="주요 탭">
+    <span class="nav-thumb" aria-hidden="true"></span>
+    <button type="button" class="nav-btn active" data-tab="setup" aria-current="page">
+      <svg aria-hidden="true"><use href="#i-sliders"/></svg>
+      <span>세팅</span>
     </button>
-    <button type="button" class="nav-btn" data-tab="tab-b">
-      <svg class="nav-ico" aria-hidden="true" focusable="false"><use href="#i-focus"/></svg>
-      <span class="nav-label">둘다선명</span>
+    <button type="button" class="nav-btn" data-tab="coach">
+      <svg aria-hidden="true"><use href="#i-photo"/></svg>
+      <span>사진 코치</span>
     </button>
-    <button type="button" class="nav-btn" data-tab="tab-c">
-      <svg class="nav-ico" aria-hidden="true" focusable="false"><use href="#i-cine"/></svg>
-      <span class="nav-label">24p·ND</span>
-    </button>
-    <button type="button" class="nav-btn" data-tab="tab-d">
-      <svg class="nav-ico" aria-hidden="true" focusable="false"><use href="#i-meter"/></svg>
-      <span class="nav-label">계산기</span>
-    </button>
-    <button type="button" class="nav-btn" data-tab="tab-e">
-      <svg class="nav-ico" aria-hidden="true" focusable="false"><use href="#i-lens"/></svg>
-      <span class="nav-label">내 장비</span>
+    <button type="button" class="nav-btn" data-tab="tools">
+      <svg aria-hidden="true"><use href="#i-sun"/></svg>
+      <span>태양 · 도구</span>
     </button>
   </nav>
 

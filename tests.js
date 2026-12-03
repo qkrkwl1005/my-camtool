@@ -356,7 +356,7 @@ assert(indexHtml.indexOf('class="sticky-answer"') !== -1, 'index.html includes s
 assert(indexHtml.indexOf('id="d-dof-focal-chips"') !== -1 && indexHtml.indexOf('id="d-fov-focal-chips"') !== -1, 'Tab D DoF & FOV include 1-tap focal length chips');
 assert(indexHtml.indexOf('id="d-exp-profile"') !== -1 && indexHtml.indexOf('id="d-exp-fps"') !== -1, 'Tab D Exposure includes movie S-Log3 profile & fps controls');
 assert(styleCss.indexOf('@media (max-width: 440px)') !== -1, 'style.css includes narrow-phone responsive media query');
-assert(appJs.indexOf("view: 'home'") !== -1 && appJs.indexOf('VALID_VIEWS') !== -1, 'app.js always starts on home and validates view IDs');
+assert(appJs.indexOf("view: 'setup'") !== -1 && appJs.indexOf('VALID_VIEWS') !== -1, 'app.js starts on clean 3-tab setup view and validates view IDs');
 
 // 17. Round 3 — Owner gear filter spec (MY_GEAR.md)
 assert(
@@ -470,9 +470,10 @@ assert(
 // 21. Round 3 — Static UI & SW checks
 var swJs = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
 assert(
-  indexHtml.indexOf('id="home-preset-grid"') !== -1 &&
-  indexHtml.indexOf('id="home-preset-grid"') < indexHtml.indexOf('class="situation-list"'),
-  'index.html renders home-preset-grid before situation-list'
+  indexHtml.indexOf('id="setup-mode-bar"') !== -1 &&
+  indexHtml.indexOf('id="quick-preset-grid"') !== -1 &&
+  indexHtml.indexOf('id="c-result"') < indexHtml.indexOf('id="quick-preset-grid"'),
+  'index.html leads with instant setup answer card before quick-preset-grid'
 );
 assert(
   indexHtml.indexOf('<div class="chip-wrap" id="c-aperture-chips"></div>') !== -1,
@@ -482,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v11'") !== -1, 'sw.js bumps cache version to my-camtool-v11');
+assert(swJs.indexOf("'my-camtool-v12'") !== -1, 'sw.js bumps cache version to my-camtool-v12');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -835,11 +836,11 @@ assert(Calc.classifyFacingRelativeToSun(90, testSunAz, -5).kind === 'night', 'He
 var sunLens24 = Calc.evaluateSunAndCpl({ lat: 37.5665, lon: 126.9780, year: 2026, month: 6, day: 21, minutesLocal: 16 * 60, tzOffsetMin: 540 }, customLens24);
 assert(sunLens24.wideAngleNote.indexOf('24mm') !== -1, 'Sun wideAngleNote dynamically reads lens.focal_mm[0]');
 assert(
-  indexHtml.indexOf('id="a-subtab-bar"') !== -1 &&
-  indexHtml.indexOf('id="a-sub-sun"') !== -1 &&
+  indexHtml.indexOf('id="view-tools"') !== -1 &&
+  indexHtml.indexOf('id="a-sun-result"') !== -1 &&
   indexHtml.indexOf('id="a-sun-compass-btn"') !== -1 &&
-  indexHtml.indexOf('data-sub="sun"') !== -1,
-  'index.html wires Tab A sun subtab and Home shortcut'
+  indexHtml.indexOf('data-tab="tools"') !== -1,
+  'index.html wires dedicated Sun & Tools tab with compass button'
 );
 assert(
   appJs.indexOf('Calc.evaluateSunAndCpl(') !== -1 &&
@@ -1095,17 +1096,79 @@ assert(
 );
 
 assert(
-  indexHtml.indexOf('id="a-sub-coach"') !== -1 &&
+  indexHtml.indexOf('id="view-coach"') !== -1 &&
   indexHtml.indexOf('id="a-coach-file"') !== -1 &&
-  indexHtml.indexOf('data-sub="coach"') !== -1,
-  'index.html wires Photo Coach subtab and Home card'
+  indexHtml.indexOf('.arw,.ARW') !== -1 &&
+  indexHtml.indexOf('data-tab="coach"') !== -1,
+  'index.html wires dedicated Photo Coach tab accepting Sony ARW and JPEG'
 );
 assert(
   appJs.indexOf('Calc.parseJpegExif(') !== -1 &&
+  appJs.indexOf('Calc.parsePhotoContainer(') !== -1 &&
   appJs.indexOf('Calc.analyzePhotoPixels(') !== -1 &&
   appJs.indexOf('Calc.analyzePhotoAndRecommend(') !== -1,
-  'app.js wires EXIF parsing, pixel analysis, and dual Photo+Video coach'
+  'app.js wires ARW/JPEG container parsing, pixel analysis, and dual Photo+Video coach'
 );
+
+// 33. v12 — Sony ARW (TIFF) EXIF + Embedded JPEG Preview + Highlight Metering (255)
+(function () {
+  var arw = new Uint8Array(4096);
+  var dv = new DataView(arw.buffer);
+  // TIFF little-endian header: II*\0 + IFD0 at 8
+  arw[0] = 0x49; arw[1] = 0x49; dv.setUint16(2, 42, true); dv.setUint32(4, 8, true);
+  var previewOff = 1024;
+  var previewLen = 2048;
+  arw[previewOff] = 0xFF; arw[previewOff + 1] = 0xD8; // JPEG SOI
+  arw[previewOff + previewLen - 2] = 0xFF; arw[previewOff + previewLen - 1] = 0xD9; // EOI
+
+  // IFD0: 5 entries (Make, Model, JPEGInterchangeFormat, JPEGInterchangeFormatLength, ExifIFD)
+  var ifd0 = 8;
+  dv.setUint16(ifd0, 5, true);
+  var heap = 300;
+  function putStr(s) {
+    var pos = heap;
+    for (var i = 0; i < s.length; i++) arw[heap++] = s.charCodeAt(i);
+    arw[heap++] = 0;
+    return pos;
+  }
+  function putEntry(base, idx, tag, type, cnt, val) {
+    var p = base + 2 + idx * 12;
+    dv.setUint16(p, tag, true);
+    dv.setUint16(p + 2, type, true);
+    dv.setUint32(p + 4, cnt, true);
+    dv.setUint32(p + 8, val, true);
+  }
+  var makeOff = putStr('SONY');
+  var modelOff = putStr('ILCE-7CM2');
+  var exifIfdOff = 500;
+  putEntry(ifd0, 0, 0x010F, 2, 5, makeOff);
+  putEntry(ifd0, 1, 0x0110, 2, 10, modelOff);
+  putEntry(ifd0, 2, 0x0201, 4, 1, previewOff);
+  putEntry(ifd0, 3, 0x0202, 4, 1, previewLen);
+  putEntry(ifd0, 4, 0x8769, 4, 1, exifIfdOff);
+
+  // ExifIFD: f/8, 1/320, ISO 640, 43mm, metering 255 (Highlight-weighted)
+  dv.setUint16(exifIfdOff, 5, true);
+  var shOff = heap; dv.setUint32(heap, 1, true); dv.setUint32(heap + 4, 320, true); heap += 8;
+  var apOff = heap; dv.setUint32(heap, 80, true); dv.setUint32(heap + 4, 10, true); heap += 8;
+  var flOff = heap; dv.setUint32(heap, 430, true); dv.setUint32(heap + 4, 10, true); heap += 8;
+  putEntry(exifIfdOff, 0, 0x829A, 5, 1, shOff);
+  putEntry(exifIfdOff, 1, 0x829D, 5, 1, apOff);
+  putEntry(exifIfdOff, 2, 0x8827, 3, 1, 640);
+  putEntry(exifIfdOff, 3, 0x920A, 5, 1, flOff);
+  putEntry(exifIfdOff, 4, 0x9207, 3, 1, 255);
+
+  var parsedArw = Calc.parsePhotoContainer(arw);
+  assert(parsedArw.format === 'arw' && parsedArw.exif.found === true, 'parsePhotoContainer parses Sony ARW TIFF container');
+  assert(parsedArw.exif.model === 'ILCE-7CM2' && parsedArw.exif.iso === 640 && parsedArw.exif.fNumber === 8, 'parsePhotoContainer reads ARW model, ISO 640, f/8');
+  assert(parsedArw.exif.meteringLabel === '하이라이트 중점', 'parsePhotoContainer maps Sony metering mode 255 to 하이라이트 중점');
+  assert(
+    parsedArw.embeddedJpeg && parsedArw.embeddedJpeg.offset === previewOff && parsedArw.embeddedJpeg.length === previewLen,
+    'parsePhotoContainer extracts embedded JPEG preview range from ARW'
+  );
+  assert(Calc.parsePhotoContainer(sonyExifBuf).format === 'jpeg', 'parsePhotoContainer detects standard JPEG');
+  assert(Calc.parsePhotoContainer(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7])).format === 'other', 'parsePhotoContainer safely handles non-photo bytes');
+})();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
 if (failed > 0) {
