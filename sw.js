@@ -18,7 +18,11 @@ var ASSETS = [
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(ASSETS);
+      return Promise.all(ASSETS.map(function (asset) {
+        return fetch(new Request(asset, { cache: 'no-cache' })).then(function (res) {
+          if (res && res.ok) return cache.put(asset, res);
+        });
+      }));
     }).then(function () {
       return self.skipWaiting();
     })
@@ -49,7 +53,7 @@ self.addEventListener('fetch', function (event) {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(req).then(function (res) {
+    fetch(req, { cache: 'no-cache' }).then(function (res) {
       if (res && res.status === 200 && res.type === 'basic') {
         var clone = res.clone();
         caches.open(CACHE_NAME).then(function (cache) {
