@@ -1,7 +1,7 @@
 {
   "name": "카메라 현장 도우미 (a7C II · 35-100 F/2.8)",
   "short_name": "카메라 도우미",
-  "description": "Sony a7C II와 Tamron 35-100mm F/2.8을 위한 오프라인 현장 촬영 계산기",
+  "description": "Sony a7C II, Tamron 35-100mm F/2.8, H&Y NOVA VND+CPL을 위한 오프라인 현장 촬영 계산기",
   "lang": "ko",
   "start_url": "./index.html",
   "scope": "./",
@@ -10,6 +10,18 @@
   "background_color": "#0d1015",
   "theme_color": "#0d1015",
   "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "icon.svg",
       "sizes": "any",

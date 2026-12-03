@@ -3,9 +3,10 @@
 
   var Calc = window.Calc;
   var GEAR = Calc.DEFAULT_GEAR;
-  var STORAGE_KEY = 'my_camtool_state_v1';
+  var STORAGE_KEY = 'my_camtool_state_v2';
   var VALID_VIEWS = ['home', 'tab-a', 'tab-b', 'tab-c', 'tab-d', 'tab-e'];
   var SUPER35_CROP = Calc.getSuper35Crop(GEAR);
+  var DEFAULT_CPL_STOPS = (GEAR.filter && GEAR.filter.cpl_stops) ? GEAR.filter.cpl_stops.default : 1.25;
 
   // Build FOV modes dynamically from gear.json (photo 3:2 + video modes in 16:9)
   var FOV_MODES = (function () {
@@ -29,22 +30,40 @@
 
   var defaultState = {
     view: 'home',
-    tabA: { mode: 'video_std', presetId: 'sunny_backlight', stopDiff: 5.5 },
+    tabA: {
+      sub: 'dr',
+      mode: 'photo_raw',
+      presetId: 'sunny_backlight',
+      stopDiff: 5.5,
+      sunCityId: 'seoul',
+      sunCityName: '서울',
+      sunLat: 37.5665,
+      sunLon: 126.9780,
+      sunTzMin: 540,
+      sunDate: '',
+      sunMinutes: null,
+      coachGoal: 'auto',
+      coachFilterStops: 0,
+      coachLook: 'FL',
+      coachVideoProfile: 'slog3',
+      coachVideoFps: 24
+    },
     tabB: { focalMm: GEAR.lens.focal_mm[0], subjectM: 2, backgroundM: 10, isInf: false, cocMm: GEAR.defaults.coc_mm, crop: 1.0 },
     tabC: {
       fps: 24,
-      profile: 'std',
+      profile: 'slog3',
       fNumber: GEAR.lens.aperture.max,
       sceneEv: 15,
       shutterRule: '180',
       customShutterSec: 1 / 50,
-      availableNdStops: 0
+      availableNdStops: 0,
+      cplStops: DEFAULT_CPL_STOPS
     },
     tabD: {
       sub: 'exp',
       exp: {
         mode: 'photo_mech',
-        profile: 'std',
+        profile: 'slog3',
         fps: 24,
         solveFor: 'ev',
         ev: 15,
@@ -68,12 +87,25 @@
         : 0;
       if (fovModeIdx < 0 || fovModeIdx >= FOV_MODES.length) fovModeIdx = 0;
 
+      var tabCMerged = Object.assign({}, defaultState.tabC, parsed.tabC || {});
+      if (typeof tabCMerged.cplStops !== 'number' || !isFinite(tabCMerged.cplStops)) {
+        tabCMerged.cplStops = DEFAULT_CPL_STOPS;
+      }
+
+      var tabAMerged = Object.assign({}, defaultState.tabA, parsed.tabA || {});
+      tabAMerged.sub = (tabAMerged.sub === 'sun' || tabAMerged.sub === 'coach') ? tabAMerged.sub : 'dr';
+      if (typeof tabAMerged.sunLat !== 'number' || !isFinite(tabAMerged.sunLat)) tabAMerged.sunLat = defaultState.tabA.sunLat;
+      if (typeof tabAMerged.sunLon !== 'number' || !isFinite(tabAMerged.sunLon)) tabAMerged.sunLon = defaultState.tabA.sunLon;
+      if (typeof tabAMerged.sunTzMin !== 'number' || !isFinite(tabAMerged.sunTzMin)) tabAMerged.sunTzMin = defaultState.tabA.sunTzMin;
+      if (typeof tabAMerged.coachFilterStops !== 'number' || !isFinite(tabAMerged.coachFilterStops)) tabAMerged.coachFilterStops = 0;
+      if (typeof tabAMerged.coachVideoFps !== 'number' || !isFinite(tabAMerged.coachVideoFps)) tabAMerged.coachVideoFps = 24;
+
       return {
         // Always open on 'home' (상황 고르기) per FEATURES.md
         view: 'home',
-        tabA: Object.assign({}, defaultState.tabA, parsed.tabA || {}),
+        tabA: tabAMerged,
         tabB: Object.assign({}, defaultState.tabB, parsed.tabB || {}),
-        tabC: Object.assign({}, defaultState.tabC, parsed.tabC || {}),
+        tabC: tabCMerged,
         tabD: {
           sub: (parsed.tabD && parsed.tabD.sub) || 'exp',
           exp: Object.assign({}, defaultState.tabD.exp, (parsed.tabD && parsed.tabD.exp) || {}),
@@ -96,6 +128,19 @@
 
   var state = loadState();
   var lastDExpMode = null;
+  var typingInputEl = null;
+  var compassHeading = null;
+  var compassActive = false;
+  var compassHandler = null;
+  var compassRafPending = false;
+  var lastCoachPhoto = null;
+
+  function syncInputValue(el, val) {
+    if (!el) return;
+    if (el === typingInputEl) return;
+    if (document.activeElement === el && el.value !== '' && Math.abs(parseFloat(el.value) - Number(val)) < 1e-9) return;
+    el.value = val;
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -127,7 +172,7 @@
     if (!warnings || !warnings.length) return '';
     return '<div class="alert-list">' + warnings.map(function (w) {
       var cls = w.level === 'error' ? 'alert-err' : (w.level === 'info' ? 'alert-info' : 'alert-warn');
-      var icon = w.level === 'error' ? '⛔ ' : '⚠️ ';
+      var icon = w.level === 'error' ? '⛔ ' : (w.level === 'info' ? 'ℹ️ ' : '⚠️ ');
       return '<div class="alert-item ' + cls + '">' + icon + esc(w.message) + '</div>';
     }).join('') + '</div>';
   }
@@ -160,7 +205,88 @@
     }
 
     $('btn-home-pill').hidden = (safeView === 'home');
+    var headerEl = document.querySelector('.app-header');
+    if (headerEl) headerEl.classList.toggle('is-tab-view', safeView !== 'home');
+    if (safeView !== 'tab-a') stopCompass();
     window.scrollTo(0, 0);
+  }
+
+  function stopCompass() {
+    if (compassHandler) {
+      window.removeEventListener('deviceorientationabsolute', compassHandler);
+      window.removeEventListener('deviceorientation', compassHandler);
+      compassHandler = null;
+    }
+    compassActive = false;
+    compassHeading = null;
+    var btn = $('a-sun-compass-btn');
+    if (btn) {
+      btn.classList.remove('active');
+      btn.textContent = '🧭 나침반 켜기';
+    }
+  }
+
+  function startCompass() {
+    var statusEl = $('a-sun-loc-status');
+    if (typeof window.DeviceOrientationEvent === 'undefined') {
+      if (statusEl) statusEl.textContent = '이 브라우저는 나침반 센서를 지원하지 않습니다. 위쪽 북(N) 기준 다이어그램으로 방향을 확인하세요.';
+      return;
+    }
+
+    function attach() {
+      stopCompass();
+      compassActive = true;
+      var btn = $('a-sun-compass-btn');
+      if (btn) {
+        btn.classList.add('active');
+        btn.textContent = '🧭 나침반 켜짐';
+      }
+      if (statusEl) statusEl.textContent = '폰을 돌리면 내 방향과 CPL 최적 각도가 실시간 표시됩니다.';
+
+      compassHandler = function (ev) {
+        var h = null;
+        if (typeof ev.webkitCompassHeading === 'number' && isFinite(ev.webkitCompassHeading)) {
+          h = ev.webkitCompassHeading;
+        } else if (ev.absolute && typeof ev.alpha === 'number' && isFinite(ev.alpha)) {
+          h = (360 - ev.alpha) % 360;
+        }
+        if (h === null) return;
+        if (compassHeading !== null && Math.abs(h - compassHeading) < 1) return;
+        compassHeading = ((h % 360) + 360) % 360;
+        if (!compassRafPending) {
+          compassRafPending = true;
+          window.requestAnimationFrame(function () {
+            compassRafPending = false;
+            if (state.view === 'tab-a' && state.tabA.sub === 'sun') {
+              renderTabASun();
+            }
+          });
+        }
+      };
+
+      window.addEventListener('deviceorientationabsolute', compassHandler, true);
+      window.addEventListener('deviceorientation', compassHandler, true);
+
+      window.setTimeout(function () {
+        if (compassActive && compassHeading === null && $('a-sun-loc-status')) {
+          $('a-sun-loc-status').textContent = '나침반 센서 응답이 없으면(PC·HTTP 등) 위쪽 북(N) 기준 다이어그램을 참고하세요.';
+        }
+      }, 1200);
+    }
+
+    if (typeof window.DeviceOrientationEvent.requestPermission === 'function') {
+      window.DeviceOrientationEvent.requestPermission().then(function (perm) {
+        if (perm === 'granted') {
+          attach();
+        } else if (statusEl) {
+          statusEl.textContent = '나침반 권한이 거부되었거나 HTTPS 환경이 필요합니다. 북(N) 기준 다이어그램은 그대로 쓸 수 있습니다.';
+        }
+      }).catch(function () {
+        if (statusEl) statusEl.textContent = 'iOS 나침반은 HTTPS 환경에서 허용 시 동작합니다. 북(N) 기준 다이어그램은 그대로 쓸 수 있습니다.';
+      });
+    } else {
+      attach();
+    }
   }
 
   function buildFocalChipsHtml() {
@@ -196,7 +322,7 @@
     }).join('');
   }
 
-  function syncDExpIsoOptions(mode) {
+  function syncDExpModeOptions(mode) {
     if (lastDExpMode === mode) return;
     lastDExpMode = mode;
     var isoSteps = Calc.getIsoStepsForMode(mode, GEAR);
@@ -207,6 +333,17 @@
     var minIso = isoSteps[0];
     if (state.tabD.exp.iso > maxIso) state.tabD.exp.iso = maxIso;
     if (state.tabD.exp.iso < minIso) state.tabD.exp.iso = minIso;
+
+    var shSteps = Calc.getShutterStepsForMode(mode, GEAR);
+    $('d-exp-shutter').innerHTML = shSteps.map(function (s) {
+      return '<option value="' + s.sec + '">' + s.label + '초</option>';
+    }).join('');
+    var fastest = shSteps[0].sec;
+    var slowest = shSteps[shSteps.length - 1].sec;
+    if (state.tabD.exp.shutterSec < fastest - 1e-9 || state.tabD.exp.shutterSec > slowest + 1e-9) {
+      var snapped = Calc.snapShutter(state.tabD.exp.shutterSec, shSteps);
+      state.tabD.exp.shutterSec = snapped ? snapped.sec : shSteps[0].sec;
+    }
   }
 
   // ---------- Populate gear-driven controls ----------
@@ -254,24 +391,109 @@
     }).join('');
     $('c-shutter-custom').innerHTML = movieShOptions;
 
-    var allShOptions = Calc.SHUTTER_STEPS.map(function (s) {
-      return '<option value="' + s.sec + '">' + s.label + '초</option>';
-    }).join('');
-    $('d-exp-shutter').innerHTML = allShOptions;
+    syncDExpModeOptions(state.tabD.exp.mode);
 
-    syncDExpIsoOptions(state.tabD.exp.mode);
+    var coc15Chip = $('b-coc-chips').querySelector('[data-val="0.015"]');
+    if (coc15Chip) coc15Chip.textContent = '0.015mm (' + Calc.cameraMegapixels(GEAR) + 'MP 확대)';
+
+    $('home-preset-grid').innerHTML = Calc.HOME_PRESETS.map(function (p) {
+      var mediaCls = p.media === 'photo' ? 'preset-tag-photo' : 'preset-tag-video';
+      return '<button type="button" class="preset-card" data-preset-id="' + esc(p.id) + '">' +
+        '<div class="preset-badges">' +
+          '<span class="preset-tag preset-tag-cat">' + esc(p.category) + '</span>' +
+          '<span class="preset-tag ' + mediaCls + '">' + esc(p.mediaLabel) + '</span>' +
+        '</div>' +
+        '<strong class="preset-title">' + esc(p.title) + '</strong>' +
+        '<span class="preset-desc">' + esc(p.desc) + '</span>' +
+      '</button>';
+    }).join('');
+
+    var apMin = GEAR.lens.aperture.max;
+    var apMax = GEAR.lens.aperture.min;
+    var cApList = [apMin, 4, 5.6, 8, 11].filter(function (v, idx, arr) {
+      return v >= apMin - 1e-6 && v <= apMax + 1e-6 && arr.indexOf(v) === idx;
+    });
+    $('c-aperture-chips').innerHTML = cApList.map(function (v) {
+      return '<button type="button" class="chip" data-val="' + v + '">' + fmtF(v) + '</button>';
+    }).join('');
+
+    var cplSpec = GEAR.filter ? GEAR.filter.cpl_stops : { min: 1.0, default: 1.25, max: 1.5 };
+    var cplChoices = [
+      { val: cplSpec.min, label: cplSpec.min.toFixed(1) + '스톱' },
+      { val: cplSpec.default, label: cplSpec.default + '스톱 (기본)' },
+      { val: cplSpec.max, label: cplSpec.max.toFixed(1) + '스톱' }
+    ];
+    $('c-cpl-group').innerHTML = cplChoices.map(function (c) {
+      return '<button type="button" class="seg-btn" data-val="' + c.val + '">' + esc(c.label) + '</button>';
+    }).join('');
 
     var ndOptions = Calc.ND_FILTERS.map(function (nd) {
       var label = nd.stops === 0 ? 'ND 없음 (0스톱)' : nd.name + ' (' + nd.stops + '스톱)';
       return '<option value="' + nd.stops + '">' + label + '</option>';
     }).join('');
     $('c-avail-nd').innerHTML = ndOptions;
-    $('d-exp-nd').innerHTML = ndOptions;
+
+    var fSpec = GEAR.filter;
+    var vndMinS = Math.log(fSpec.vnd_factor[0]) / Math.LN2;
+    var vndMaxS = Math.log(fSpec.vnd_factor[1]) / Math.LN2;
+    var cplDef = fSpec.cpl_stops.default;
+    var myFilterMin = Number((vndMinS + cplDef).toFixed(2));
+    var myFilterMid = Number((((vndMinS + vndMaxS) / 2) + cplDef).toFixed(2));
+    var myFilterMax = Number((vndMaxS + cplDef).toFixed(2));
+    var myNdGroup = '<optgroup label="내 H&Y VND+CPL (확인필요)">' +
+      '<option value="' + myFilterMin + '">H&amp;Y 최소 ND' + fSpec.vnd_factor[0] + '+CPL (약 ' + myFilterMin.toFixed(1) + '스톱)</option>' +
+      '<option value="' + myFilterMid + '">H&amp;Y 중간+CPL (약 ' + myFilterMid.toFixed(1) + '스톱)</option>' +
+      '<option value="' + myFilterMax + '">H&amp;Y 최대 ND' + fSpec.vnd_factor[1] + '+CPL (약 ' + myFilterMax.toFixed(1) + '스톱)</option>' +
+    '</optgroup>';
+    $('d-exp-nd').innerHTML = '<optgroup label="표준 고정 ND">' + ndOptions + '</optgroup>' + myNdGroup;
 
     $('a-preset-chips').innerHTML = Calc.SKY_SCENE_PRESETS.map(function (p) {
       return '<button type="button" class="chip" data-id="' + p.id + '" data-diff="' + p.stopDiff + '">' +
         esc(p.label) + ' (+' + p.stopDiff + ')</button>';
     }).join('');
+
+    var quickCityIds = ['seoul', 'jeju', 'busan', 'tokyo', 'osaka', 'paris'];
+    $('a-sun-city-chips').innerHTML = Calc.TRAVEL_CITIES.filter(function (c) {
+      return quickCityIds.indexOf(c.id) !== -1;
+    }).map(function (c) {
+      return '<button type="button" class="chip" data-city-id="' + esc(c.id) + '">' + esc(c.name) + '</button>';
+    }).join('');
+
+    $('a-sun-city-select').innerHTML = Calc.TRAVEL_CITIES.map(function (c) {
+      return '<option value="' + esc(c.id) + '">' + esc(c.name) + ' (' + esc(c.tzNote) + ')</option>';
+    }).join('') +
+      '<option value="gps" disabled>현재 위치 (GPS)</option>' +
+      '<option value="custom" disabled>직접 좌표 입력</option>';
+
+    var coachFilterChoices = [
+      { val: 0, label: '미장착 (0스톱)' },
+      { val: myFilterMin, label: 'H&Y 최소 ND' + fSpec.vnd_factor[0] + '+CPL (약 ' + myFilterMin.toFixed(1) + ')' },
+      { val: myFilterMid, label: 'H&Y 중간+CPL (약 ' + myFilterMid.toFixed(1) + ')' },
+      { val: myFilterMax, label: 'H&Y 최대 ND' + fSpec.vnd_factor[1] + '+CPL (약 ' + myFilterMax.toFixed(1) + ')' }
+    ];
+    $('a-coach-filter-group').innerHTML = coachFilterChoices.map(function (fc) {
+      return '<button type="button" class="chip" data-stops="' + fc.val + '">' + esc(fc.label) + '</button>';
+    }).join('');
+
+    var quickLookIds = ['FL', 'PT', 'ST', 'VV', 'IN', 'NT'];
+    $('a-coach-look-chips').innerHTML = Calc.CREATIVE_LOOKS.filter(function (lk) {
+      return quickLookIds.indexOf(lk.id) !== -1;
+    }).map(function (lk) {
+      return '<button type="button" class="chip" data-look="' + esc(lk.id) + '">' + esc(lk.id) + '</button>';
+    }).join('');
+    $('a-coach-look-select').innerHTML = Calc.CREATIVE_LOOKS.map(function (lk) {
+      return '<option value="' + esc(lk.id) + '">' + esc(lk.name) + ' — ' + esc(lk.desc) + '</option>';
+    }).join('');
+    $('a-coach-vprof-group').innerHTML = profileHtml;
+    $('a-coach-man-ap').innerHTML = apOptions;
+    $('a-coach-man-sh').innerHTML = Calc.getShutterStepsForMode('photo_elec', GEAR).map(function (s) {
+      return '<option value="' + s.sec + '">' + s.label + '초</option>';
+    }).join('');
+    $('a-coach-man-sh').value = String(1 / 500);
+    $('a-coach-man-iso').innerHTML = Calc.getIsoStepsForMode('photo_mech', GEAR).map(function (iso) {
+      return '<option value="' + iso + '">ISO ' + iso + '</option>';
+    }).join('');
+    $('a-coach-man-iso').value = String(GEAR.camera.iso_photo.native[0]);
 
     $('c-ev-chips').innerHTML = Calc.EV_SCENE_PRESETS.map(function (p) {
       return '<button type="button" class="chip" data-ev="' + p.ev + '">' +
@@ -279,8 +501,433 @@
     }).join('');
   }
 
-  // ---------- TAB A: 하늘 vs 인물 ----------
+  // ---------- TAB A: 하늘 vs 인물 + 태양·CPL 90° + 사진 분석 ----------
   function renderTabA() {
+    var s = state.tabA;
+    var subBtns = $('a-subtab-bar').querySelectorAll('.seg-btn');
+    for (var i = 0; i < subBtns.length; i++) {
+      subBtns[i].classList.toggle('active', subBtns[i].getAttribute('data-sub') === s.sub);
+    }
+    $('a-sub-dr').hidden = (s.sub !== 'dr');
+    $('a-sub-sun').hidden = (s.sub !== 'sun');
+    $('a-sub-coach').hidden = (s.sub !== 'coach');
+
+    if (s.sub === 'sun') {
+      renderTabASun();
+    } else if (s.sub === 'coach') {
+      renderTabACoach();
+    } else {
+      renderTabADr();
+    }
+  }
+
+  function readFileAsArrayBuffer(file) {
+    if (typeof file.arrayBuffer === 'function') {
+      return file.arrayBuffer();
+    }
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(fr.result); };
+      fr.onerror = function () { reject(fr.error || new Error('File read failed')); };
+      fr.readAsArrayBuffer(file);
+    });
+  }
+
+  function handleCoachFile(file) {
+    if (!file) return;
+    var statusEl = $('a-coach-file-status');
+    if (statusEl) statusEl.textContent = '사진과 EXIF를 분석 중… (외부 전송 없음)';
+
+    readFileAsArrayBuffer(file).then(function (buf) {
+      var exif = Calc.parseJpegExif(buf);
+      var objUrl = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var prevCanvas = $('a-coach-preview');
+          var maxW = 320;
+          var scale = img.naturalWidth > maxW ? (maxW / img.naturalWidth) : 1;
+          var pw = Math.max(1, Math.round(img.naturalWidth * scale));
+          var ph = Math.max(1, Math.round(img.naturalHeight * scale));
+          prevCanvas.width = pw;
+          prevCanvas.height = ph;
+          prevCanvas.getContext('2d').drawImage(img, 0, 0, pw, ph);
+          prevCanvas.hidden = false;
+
+          var workCanvas = document.createElement('canvas');
+          var ww = 160;
+          var wh = 120;
+          workCanvas.width = ww;
+          workCanvas.height = wh;
+          var wctx = workCanvas.getContext('2d');
+          wctx.drawImage(img, 0, 0, ww, wh);
+          var imgData = wctx.getImageData(0, 0, ww, wh);
+          var pixels = Calc.analyzePhotoPixels(imgData.data, ww, wh);
+
+          lastCoachPhoto = {
+            fileName: file.name || '사진',
+            exif: exif,
+            pixels: pixels
+          };
+          if (exif.found && exif.fNumber && exif.shutterSec && exif.iso) {
+            if (statusEl) statusEl.textContent = (file.name || '사진') + ' · EXIF 읽기 완료 (' + fmtF(exif.fNumber) + ' · ' + exif.shutterLabel + ' · ISO ' + exif.iso + ')';
+          } else {
+            if (statusEl) statusEl.textContent = (file.name || '사진') + ' · EXIF 노출값 없음 (픽셀 분석 적용 · 아래 수동 노출 입력 가능)';
+          }
+          renderTabACoach();
+        } finally {
+          URL.revokeObjectURL(objUrl);
+        }
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(objUrl);
+        if (statusEl) statusEl.textContent = '이미지를 읽을 수 없습니다. JPEG 사진으로 다시 시도해 주세요.';
+      };
+      img.src = objUrl;
+    }).catch(function () {
+      if (statusEl) statusEl.textContent = '파일을 읽는 중 오류가 발생했습니다.';
+    });
+  }
+
+  function renderTabACoach() {
+    var s = state.tabA;
+
+    var goalBtns = $('a-coach-goal-group').querySelectorAll('.seg-btn');
+    for (var gi = 0; gi < goalBtns.length; gi++) {
+      goalBtns[gi].classList.toggle('active', goalBtns[gi].getAttribute('data-goal') === s.coachGoal);
+    }
+    var filterBtns = $('a-coach-filter-group').querySelectorAll('.chip');
+    for (var fi = 0; fi < filterBtns.length; fi++) {
+      filterBtns[fi].classList.toggle('active', Math.abs(parseFloat(filterBtns[fi].getAttribute('data-stops')) - s.coachFilterStops) < 0.05);
+    }
+    var lookBtns = $('a-coach-look-chips').querySelectorAll('.chip');
+    for (var li = 0; li < lookBtns.length; li++) {
+      lookBtns[li].classList.toggle('active', lookBtns[li].getAttribute('data-look') === s.coachLook);
+    }
+    $('a-coach-look-select').value = s.coachLook;
+
+    var vpBtns = $('a-coach-vprof-group').querySelectorAll('.seg-btn');
+    for (var vi = 0; vi < vpBtns.length; vi++) {
+      vpBtns[vi].classList.toggle('active', vpBtns[vi].getAttribute('data-val') === s.coachVideoProfile);
+    }
+    var vfBtns = $('a-coach-vfps-chips').querySelectorAll('.chip');
+    for (var vfi = 0; vfi < vfBtns.length; vfi++) {
+      vfBtns[vfi].classList.toggle('active', Number(vfBtns[vfi].getAttribute('data-fps')) === s.coachVideoFps);
+    }
+
+    var card = $('a-coach-result');
+    if (!lastCoachPhoto || !lastCoachPhoto.pixels || !lastCoachPhoto.pixels.valid) {
+      setSticky('a-coach-sticky', 'status-ok', '사진 1장 넣고 분석', s.coachLook + ' · ' + s.coachVideoFps + 'p');
+      card.className = 'result-card status-ok';
+      card.innerHTML =
+        '<span class="status-tag tag-info">a7C II EXIF + 픽셀 동시 분석</span>' +
+        '<h2 class="result-headline">a7C II로 찍은 사진 1장을 불러오세요</h2>' +
+        '<p class="result-why">Creators\' App으로 폰에 옮긴 JPEG 사진을 넣으면 EXIF(조리개·셔터·ISO·초점거리)와 밝기·색감 분포를 100% 오프라인으로 분석해 사진·크리에이티브 룩·24p VND 영상 세팅을 한 번에 추천합니다.</p>';
+      return;
+    }
+
+    var rec = Calc.analyzePhotoAndRecommend({
+      pixels: lastCoachPhoto.pixels,
+      exif: lastCoachPhoto.exif,
+      mountedFilterStops: s.coachFilterStops,
+      goal: s.coachGoal,
+      baseLook: s.coachLook,
+      videoProfile: s.coachVideoProfile,
+      videoFps: s.coachVideoFps
+    }, GEAR);
+
+    setSticky('a-coach-sticky', rec.statusCls, rec.stickyText, rec.stickySub);
+    card.className = 'result-card ' + rec.statusCls;
+
+    var ex = lastCoachPhoto.exif || {};
+    var px = lastCoachPhoto.pixels;
+    var exifChipsHtml = '';
+    if (rec.hasExifExposure) {
+      var chips = [];
+      if (ex.model) chips.push(ex.model);
+      if (ex.focalMm) chips.push(ex.focalMm + 'mm');
+      chips.push(fmtF(ex.fNumber));
+      chips.push(ex.shutterLabel);
+      chips.push('ISO ' + ex.iso);
+      if (typeof ex.exposureBias === 'number') chips.push((ex.exposureBias > 0 ? '+' : '') + ex.exposureBias + 'EV');
+      if (ex.meteringLabel) chips.push(ex.meteringLabel);
+      if (ex.whiteBalanceLabel) chips.push(ex.whiteBalanceLabel);
+      exifChipsHtml = '<div class="exif-chips">' + chips.map(function (c) {
+        return '<span class="exif-chip">' + esc(c) + '</span>';
+      }).join('') + '</div>';
+    } else {
+      exifChipsHtml = '<div class="alert-list"><div class="alert-item alert-info">ℹ️ EXIF 노출값이 없는 파일입니다. 아래 수동 노출 입력 칸에 값을 넣으면 정확한 EV와 셔터/VND까지 계산합니다.</div></div>';
+    }
+
+    var histHtml = '<div class="hist-box">' +
+      '<div class="dr-meter-labels"><span>암부 ' + px.shadowCrushPct.toFixed(0) + '%</span><span>중간톤</span><span>하이라이트 ' + px.highlightClipPct.toFixed(0) + '%</span></div>' +
+      '<div class="hist-bars">' +
+        px.bins16.map(function (pct, idx) {
+          var cls = idx < 4 ? 'is-shadow' : (idx >= 12 ? 'is-high' : 'is-mid');
+          return '<span class="hist-bar ' + cls + '" style="height:' + Math.max(6, pct) + '%"></span>';
+        }).join('') +
+      '</div>' +
+    '</div>';
+
+    var cl = rec.creativeLook;
+    var lookItemsHtml = cl.changedItems.length
+      ? '<div class="look-adj-grid">' + cl.changedItems.map(function (it) {
+          return '<div class="look-adj-item">' +
+            '<div class="look-adj-head"><span class="look-adj-name">' + esc(it.label) + '</span><span class="look-adj-val">' + esc(it.formatted) + '</span></div>' +
+            '<span class="look-adj-reason">' + esc(it.reason) + ' (' + esc(it.rangeLabel) + ')</span>' +
+          '</div>';
+        }).join('') + '</div>'
+      : '<p class="sol-detail" style="margin-top:6px">' + esc(cl.baseLook.id) + ' 기본 수치 유지 (지금 빛의 대비·톤이 안정적입니다).</p>';
+
+    var photoSecHtml = '<div class="coach-section">' +
+      '<h3 class="coach-section-title">📸 최고 사진 세팅 추천</h3>';
+    if (rec.photoRec.available) {
+      photoSecHtml += '<div class="metric-grid cols-3" style="margin-top:6px">' +
+        '<div class="metric-box"><span class="metric-label">조리개</span><span class="metric-val">' + fmtF(rec.photoRec.fNumber) + '</span><span class="metric-sub">' + esc(s.coachGoal === 'landscape' ? '선예도 구간' : (s.coachGoal === 'portrait' ? '인물 배경흐림' : '장면 맞춤')) + '</span></div>' +
+        '<div class="metric-box"><span class="metric-label">셔터 속도</span><span class="metric-val">' + esc(rec.photoRec.shutter.label) + '</span><span class="metric-sub">' + esc(rec.photoRec.shutterModeNote) + '</span></div>' +
+        '<div class="metric-box"><span class="metric-label">ISO</span><span class="metric-val">' + rec.photoRec.iso + '</span><span class="metric-sub">' + (rec.photoRec.iso === GEAR.camera.iso_photo.native[0] ? '최저 화질' : '노이즈 균형') + '</span></div>' +
+      '</div>';
+    }
+    photoSecHtml +=
+      '<ul class="setting-list" style="margin-top:8px">' +
+        '<li class="setting-item"><div class="setting-key">측광 · 노출 보정</div><div class="setting-val">' + esc(rec.photoRec.meteringAdvice) + ' · ' + esc(rec.photoRec.evCompAdvice) + '</div></li>' +
+        (rec.photoRec.cplTip ? '<li class="setting-item"><div class="setting-key">CPL 활용 팁</div><div class="setting-val">' + esc(rec.photoRec.cplTip) + '</div></li>' : '') +
+      '</ul>' +
+      '<div class="hint-line" style="margin-top:10px"><strong>크리에이티브 룩 (' + esc(cl.baseLook.name) + ')</strong> · ' + esc(cl.wbShift.label) + ' (' + esc(cl.wbShift.reason) + ')</div>' +
+      lookItemsHtml +
+      '<div class="hint-line" style="margin-top:8px">' + esc(cl.ppWarning) + '</div>' +
+    '</div>';
+
+    var videoSecHtml = '<div class="coach-section coach-section-video">' +
+      '<h3 class="coach-section-title">🎬 같은 장소 최고 영상 세팅 (' + s.coachVideoFps + 'p)</h3>';
+    if (rec.videoRec.available) {
+      var vd = rec.videoRec.display;
+      var vs = rec.videoRec.solve;
+      videoSecHtml +=
+        '<p class="sol-detail" style="color:var(--text);font-weight:700">' + esc(vd.headline) + ' (' + fmtF(rec.videoRec.fNumber) + ' 목표)</p>' +
+        '<p class="sol-detail" style="margin-top:4px">' + esc(vd.why) + '</p>' +
+        '<div class="metric-grid" style="margin-top:8px">' +
+          '<div class="metric-box"><span class="metric-label">H&amp;Y VND 다이얼</span><span class="metric-val" style="font-size:17px">' + esc(vd.vndVal) + '</span><span class="metric-sub">' + esc(vd.vndSub) + '</span></div>' +
+          '<div class="metric-box"><span class="metric-label">영상 ISO · 조리개</span><span class="metric-val" style="font-size:17px">' + esc(vd.isoValText) + '</span><span class="metric-sub">' + esc(vd.isoSub) + '</span></div>' +
+        '</div>' +
+        (vd.m2Desc ? '<div class="hint-line" style="margin-top:6px;color:var(--blue)">💡 ' + esc(vd.m2Desc) + '</div>' : '') +
+        (vd.wideAngleCaution ? '<div class="hint-line" style="margin-top:4px">ℹ️ ' + esc(vd.wideAngleCaution) + '</div>' : '') +
+        (vs.myVnd.status === 'in_range' ? '' : '');
+    } else {
+      videoSecHtml += '<p class="sol-detail">' + esc(rec.videoRec.reason) + '</p>';
+    }
+    videoSecHtml += '</div>';
+
+    var handoffHtml = '<div class="coach-handoff-row">' +
+      '<button type="button" class="step-btn" id="a-coach-apply-dr" data-diff="' + px.estimatedStopDiff.toFixed(1) + '">A탭 DR +' + px.estimatedStopDiff.toFixed(1) + ' 적용 ›</button>' +
+      (rec.videoRec.available
+        ? '<button type="button" class="step-btn" id="a-coach-apply-c" data-ev="' + rec.measuredSceneEv.toFixed(1) + '">C탭 EV ' + rec.measuredSceneEv.toFixed(1) + ' 적용 ›</button>'
+        : '<button type="button" class="step-btn" data-goto="tab-c">C탭 직접 열기 ›</button>') +
+    '</div>';
+
+    card.innerHTML =
+      '<span class="status-tag ' + rec.tagCls + '">' + (rec.measuredSceneEv !== null ? ('측정 밝기 EV ' + rec.measuredSceneEv.toFixed(1)) : '픽셀 기반 분석') + ' · 명암차 +' + px.estimatedStopDiff.toFixed(1) + '스톱</span>' +
+      '<h2 class="result-headline">' + esc(rec.headline) + '</h2>' +
+      '<p class="result-why">' + esc(rec.why) + '</p>' +
+      exifChipsHtml +
+      histHtml +
+      '<div class="metric-grid cols-3">' +
+        '<div class="metric-box"><span class="metric-label">하이라이트 날림</span><span class="metric-val">' + px.highlightClipPct.toFixed(1) + '%</span><span class="metric-sub">' + (px.highlightClipPct >= 8 ? '하늘 보호 필요' : '양호') + '</span></div>' +
+        '<div class="metric-box"><span class="metric-label">암부 뭉개짐</span><span class="metric-val">' + px.shadowCrushPct.toFixed(1) + '%</span><span class="metric-sub">' + (px.shadowCrushPct >= 18 ? '암부 복원 필요' : '양호') + '</span></div>' +
+        '<div class="metric-box"><span class="metric-label">추정 명암차</span><span class="metric-val">+' + px.estimatedStopDiff.toFixed(1) + '스톱</span><span class="metric-sub">' + (px.isBacklit ? '상단 역광 감지' : '장면 대비 기준') + '</span></div>' +
+      '</div>' +
+      renderWarnings(rec.issues) +
+      photoSecHtml +
+      videoSecHtml +
+      handoffHtml;
+  }
+
+  function getSunDateParts(s) {
+    var now = new Date();
+    var year = now.getFullYear();
+    var month = now.getMonth() + 1;
+    var day = now.getDate();
+    if (s.sunDate && /^\d{4}-\d{2}-\d{2}$/.test(s.sunDate)) {
+      var p = s.sunDate.split('-');
+      year = parseInt(p[0], 10);
+      month = parseInt(p[1], 10);
+      day = parseInt(p[2], 10);
+    }
+    var dateStr = year + '-' + (month < 10 ? '0' : '') + month + '-' + (day < 10 ? '0' : '') + day;
+    var minutesLocal = (typeof s.sunMinutes === 'number' && isFinite(s.sunMinutes))
+      ? s.sunMinutes
+      : (now.getHours() * 60 + now.getMinutes());
+    return { year: year, month: month, day: day, dateStr: dateStr, minutesLocal: minutesLocal };
+  }
+
+  function renderSunCompassSvg(sunRes, headingDeg) {
+    var cx = 110;
+    var cy = 110;
+    var rimR = 82;
+
+    function pt(azDeg, r) {
+      var rad = ((azDeg - 90) * Math.PI) / 180;
+      return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    }
+
+    function wedgePath(centerAz, halfAngle, r) {
+      var p1 = pt(centerAz - halfAngle, r);
+      var p2 = pt(centerAz + halfAngle, r);
+      return 'M ' + cx + ' ' + cy + ' L ' + p1.x.toFixed(1) + ' ' + p1.y.toFixed(1) +
+        ' A ' + r + ' ' + r + ' 0 0 1 ' + p2.x.toFixed(1) + ' ' + p2.y.toFixed(1) + ' Z';
+    }
+
+    var svg = '<svg class="sun-compass-svg" viewBox="0 0 220 220" role="img" aria-label="태양 방위 및 H&amp;Y CPL 90도 방향 나침반">';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rimR + '" fill="rgba(13,16,21,0.7)" stroke="#283244" stroke-width="1.5"/>';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="54" fill="none" stroke="#232b3a" stroke-dasharray="3 3"/>';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="27" fill="none" stroke="#232b3a" stroke-dasharray="3 3"/>';
+    svg += '<line x1="' + cx + '" y1="' + (cy - rimR) + '" x2="' + cx + '" y2="' + (cy + rimR) + '" stroke="#232b3a"/>';
+    svg += '<line x1="' + (cx - rimR) + '" y1="' + cy + '" x2="' + (cx + rimR) + '" y2="' + cy + '" stroke="#232b3a"/>';
+
+    if (sunRes.cplActive) {
+      svg += '<path d="' + wedgePath(sunRes.cplAz1, 20, rimR) + '" fill="rgba(56,189,248,0.22)" stroke="rgba(56,189,248,0.65)" stroke-width="1.2"/>';
+      svg += '<path d="' + wedgePath(sunRes.cplAz2, 20, rimR) + '" fill="rgba(56,189,248,0.22)" stroke="rgba(56,189,248,0.65)" stroke-width="1.2"/>';
+      var lbl1 = pt(sunRes.cplAz1, 61);
+      var lbl2 = pt(sunRes.cplAz2, 61);
+      svg += '<text x="' + lbl1.x.toFixed(1) + '" y="' + (lbl1.y + 4).toFixed(1) + '" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="800">CPL</text>';
+      svg += '<text x="' + lbl2.x.toFixed(1) + '" y="' + (lbl2.y + 4).toFixed(1) + '" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="800">CPL</text>';
+    }
+
+    if (sunRes.events.sunriseAzDeg !== null) {
+      var srPt = pt(sunRes.events.sunriseAzDeg, rimR);
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + srPt.x.toFixed(1) + '" y2="' + srPt.y.toFixed(1) + '" stroke="rgba(245,158,11,0.35)" stroke-dasharray="3 3"/>';
+    }
+    if (sunRes.events.sunsetAzDeg !== null) {
+      var ssPt = pt(sunRes.events.sunsetAzDeg, rimR);
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + ssPt.x.toFixed(1) + '" y2="' + ssPt.y.toFixed(1) + '" stroke="rgba(245,158,11,0.35)" stroke-dasharray="3 3"/>';
+    }
+
+    var elev = sunRes.position.elevationDeg;
+    var sunR = elev >= 0 ? Math.max(10, (1 - Math.min(90, elev) / 90) * (rimR - 4)) : (rimR + 7);
+    var sunPt = pt(sunRes.sunAzDeg, sunR);
+    svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + sunPt.x.toFixed(1) + '" y2="' + sunPt.y.toFixed(1) + '" stroke="' + (elev >= 0 ? '#f59e0b' : '#64748b') + '" stroke-width="2"/>';
+    svg += '<circle cx="' + sunPt.x.toFixed(1) + '" cy="' + sunPt.y.toFixed(1) + '" r="8" fill="' + (elev >= 0 ? '#f59e0b' : '#475569') + '" stroke="#0d1015" stroke-width="2"/>';
+
+    if (typeof headingDeg === 'number' && isFinite(headingDeg)) {
+      var hdPt = pt(headingDeg, rimR - 6);
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + hdPt.x.toFixed(1) + '" y2="' + hdPt.y.toFixed(1) + '" stroke="#22c55e" stroke-width="2.6" stroke-linecap="round"/>';
+      svg += '<circle cx="' + hdPt.x.toFixed(1) + '" cy="' + hdPt.y.toFixed(1) + '" r="4.5" fill="#22c55e"/>';
+    }
+
+    svg += '<text x="' + cx + '" y="16" text-anchor="middle" fill="#f3f6fb" font-size="11" font-weight="800">북(N)</text>';
+    svg += '<text x="210" y="' + (cy + 4) + '" text-anchor="end" fill="#98a4b8" font-size="11" font-weight="700">동(E)</text>';
+    svg += '<text x="' + cx + '" y="213" text-anchor="middle" fill="#98a4b8" font-size="11" font-weight="700">남(S)</text>';
+    svg += '<text x="10" y="' + (cy + 4) + '" text-anchor="start" fill="#98a4b8" font-size="11" font-weight="700">서(W)</text>';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="3.5" fill="#f3f6fb"/>';
+    svg += '</svg>';
+    return svg;
+  }
+
+  function renderTabASun() {
+    var s = state.tabA;
+    var parts = getSunDateParts(s);
+    var res = Calc.evaluateSunAndCpl({
+      lat: s.sunLat,
+      lon: s.sunLon,
+      year: parts.year,
+      month: parts.month,
+      day: parts.day,
+      minutesLocal: parts.minutesLocal,
+      tzOffsetMin: s.sunTzMin,
+      headingDeg: compassHeading
+    }, GEAR);
+
+    $('a-sun-time-range').value = Math.round(parts.minutesLocal / 5) * 5;
+    $('a-sun-time-display').textContent = Calc.formatMinutesHHMM(parts.minutesLocal) + (s.sunMinutes === null ? ' (지금)' : '');
+    $('a-sun-date').value = parts.dateStr;
+    syncInputValue($('a-sun-lat'), s.sunLat);
+    syncInputValue($('a-sun-lon'), s.sunLon);
+    syncInputValue($('a-sun-tz'), Number((s.sunTzMin / 60).toFixed(2)));
+
+    var cityBtns = $('a-sun-city-chips').querySelectorAll('.chip');
+    for (var ci = 0; ci < cityBtns.length; ci++) {
+      cityBtns[ci].classList.toggle('active', cityBtns[ci].getAttribute('data-city-id') === s.sunCityId);
+    }
+    $('a-sun-city-select').value = s.sunCityId || 'custom';
+
+    var timeBtns = $('a-sun-time-chips').querySelectorAll('.chip');
+    for (var ti = 0; ti < timeBtns.length; ti++) {
+      var p = timeBtns[ti].getAttribute('data-preset');
+      timeBtns[ti].classList.toggle('active', p === 'now' && s.sunMinutes === null);
+    }
+
+    var cBtn = $('a-sun-compass-btn');
+    if (cBtn) {
+      cBtn.classList.toggle('active', compassActive);
+      cBtn.textContent = compassActive ? '🧭 나침반 켜짐' : '🧭 나침반 켜기';
+    }
+
+    setSticky('a-sun-sticky', res.statusCls, res.stickyText, res.stickySub);
+
+    var facingHtml = '';
+    if (res.facing) {
+      var bannerCls = res.facing.kind === 'backlight' ? 'alert-warn' : (res.facing.kind === 'cpl_optimal' ? 'alert-info' : 'alert-info');
+      facingHtml = '<div class="sun-live-banner ' + bannerCls + '">🧭 지금 바라보는 방향(' +
+        Math.round(compassHeading) + '° · ' + Calc.formatCompassKorean(compassHeading) + '): ' + esc(res.facing.label) + '</div>';
+    }
+
+    var dayLenText = res.events.dayLengthMin !== null
+      ? (Math.floor(res.events.dayLengthMin / 60) + '시간 ' + Math.round(res.events.dayLengthMin % 60) + '분')
+      : '-';
+
+    var handoffHtml = res.clearSkyEvHint !== null
+      ? '<button type="button" class="step-btn sun-handoff-btn" id="a-sun-apply-c" data-ev="' + res.clearSkyEvHint + '">' +
+          'C탭(24p·ND)에 맑은 날 추정 EV ' + res.clearSkyEvHint.toFixed(1) + ' 적용 ›' +
+        '</button>'
+      : '';
+
+    var card = $('a-sun-result');
+    card.className = 'result-card ' + res.statusCls;
+    card.innerHTML =
+      '<span class="status-tag ' + res.tagCls + '">' + esc(s.sunCityName) + ' · ' + esc(res.phaseLabel) + '</span>' +
+      '<h2 class="result-headline">' + esc(res.headline) + '</h2>' +
+      '<p class="result-why">' + esc(res.why) + '</p>' +
+      facingHtml +
+      '<div class="sun-compass-wrap">' +
+        renderSunCompassSvg(res, compassHeading) +
+        '<div class="sun-compass-legend">' +
+          '<span>🟠 해 (' + res.position.compassKo + ' ' + Math.round(res.sunAzDeg) + '°)</span>' +
+          '<span>🔵 CPL 90° 구역</span>' +
+          (compassHeading !== null ? '<span>🟢 내 폰 방향</span>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="metric-grid cols-3">' +
+        '<div class="metric-box">' +
+          '<span class="metric-label">태양 위치</span>' +
+          '<span class="metric-val">' + esc(res.position.compassKo) + ' ' + Math.round(res.sunAzDeg) + '°</span>' +
+          '<span class="metric-sub">고도 ' + res.position.elevationDeg.toFixed(1) + '°</span>' +
+        '</div>' +
+        '<div class="metric-box">' +
+          '<span class="metric-label">CPL 90° 최대</span>' +
+          '<span class="metric-val">' + (res.cplActive ? (Math.round(res.cplAz1) + '°·' + Math.round(res.cplAz2) + '°') : '효과 없음') + '</span>' +
+          '<span class="metric-sub">' + (res.cplActive ? (Calc.formatCompassKorean(res.cplAz1) + ' · ' + Calc.formatCompassKorean(res.cplAz2)) : '해 지평선 아래') + '</span>' +
+        '</div>' +
+        '<div class="metric-box">' +
+          '<span class="metric-label">인물 순광 방향</span>' +
+          '<span class="metric-val">' + Calc.formatCompassKorean(res.frontlightAz) + ' ' + Math.round(res.frontlightAz) + '°</span>' +
+          '<span class="metric-sub">해를 등지고 촬영</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="sun-schedule">' +
+        '<div class="sun-slot"><span class="sun-slot-label">아침 블루 · 일출</span><span class="sun-slot-val">' + res.events.blueMorningStartLabel + ' · ' + res.events.sunriseLabel + '</span></div>' +
+        '<div class="sun-slot"><span class="sun-slot-label">아침 골든아워</span><span class="sun-slot-val">' + res.events.sunriseLabel + ' ~ ' + res.events.goldenMorningEndLabel + '</span></div>' +
+        '<div class="sun-slot"><span class="sun-slot-label">저녁 골든아워</span><span class="sun-slot-val">' + res.events.goldenEveningStartLabel + ' ~ ' + res.events.sunsetLabel + '</span></div>' +
+        '<div class="sun-slot"><span class="sun-slot-label">일몰 · 저녁 블루</span><span class="sun-slot-val">' + res.events.sunsetLabel + ' ~ ' + res.events.blueEveningEndLabel + '</span></div>' +
+      '</div>' +
+      '<div class="hint-line" style="margin-top:8px">정오(남중): ' + res.events.solarNoonLabel + ' (최고 고도 ' + res.events.noonElevationDeg.toFixed(1) + '°) · 낮 길이 ' + dayLenText + '</div>' +
+      handoffHtml +
+      '<div class="alert-list">' +
+        '<div class="alert-item alert-info">ℹ️ ' + esc(res.cplNote) + '</div>' +
+        '<div class="alert-item alert-info">ℹ️ ' + esc(res.wideAngleNote) + '</div>' +
+      '</div>';
+  }
+
+  function renderTabADr() {
     var s = state.tabA;
     var res = Calc.evaluateSkySubject({ stopDiff: s.stopDiff, mode: s.mode }, GEAR);
 
@@ -346,11 +993,13 @@
     if (res.solutions.length) {
       solPanel.hidden = false;
       solPanel.innerHTML =
-        '<h3 class="panel-title">해결책 (추천 순서)</h3>' +
+        '<h3 class="panel-title">해결책 (자연광 우선 순서)</h3>' +
         '<ol class="solution-list">' +
         res.solutions.map(function (sol) {
-          return '<li class="solution-item">' +
-            '<div class="sol-head"><span class="sol-num">' + sol.order + '</span><span class="sol-title">' + esc(sol.title) + '</span></div>' +
+          var optCls = sol.optional ? ' is-optional' : '';
+          var badge = sol.optional ? '<span class="sol-opt-badge">선택</span>' : '';
+          return '<li class="solution-item' + optCls + '">' +
+            '<div class="sol-head"><span class="sol-num">' + sol.order + '</span><span class="sol-title">' + esc(sol.title) + '</span>' + badge + '</div>' +
             '<p class="sol-detail">' + esc(sol.detail) + '</p>' +
           '</li>';
         }).join('') +
@@ -359,7 +1008,7 @@
       solPanel.hidden = false;
       solPanel.innerHTML =
         '<h3 class="panel-title">현장 팁</h3>' +
-        '<p class="sol-detail">현재 설정으로 한 컷에 무리 없이 담깁니다. 하늘이 살짝 밝게 느껴지면 노출 보정을 −0.3EV만 내려 찍으세요.</p>';
+        '<p class="sol-detail">현재 설정으로 한 컷에 무리 없이 담깁니다. 하늘이 살짝 밝게 느껴지면 노출 보정을 −0.3EV 내리거나 H&amp;Y CPL을 해와 90° 방향에서 돌려 하늘을 살짝 어둡게 찍으세요 (' + GEAR.lens.focal_mm[0] + 'mm 광각에선 하늘 얼룩 확인).</p>';
     }
   }
 
@@ -412,7 +1061,7 @@
       fChips[i].classList.toggle('active', Number(fChips[i].getAttribute('data-val')) === s.focalMm);
     }
 
-    $('b-subject-input').value = s.subjectM;
+    syncInputValue($('b-subject-input'), s.subjectM);
     $('b-subject-display').textContent = s.subjectM.toFixed(1) + ' m';
     var sChips = $('b-subject-chips').querySelectorAll('.chip');
     for (var j = 0; j < sChips.length; j++) {
@@ -420,7 +1069,7 @@
     }
 
     $('b-bg-display').textContent = s.isInf ? '무한대 ∞' : s.backgroundM.toFixed(1) + ' m';
-    $('b-bg-input').value = s.backgroundM;
+    syncInputValue($('b-bg-input'), s.backgroundM);
     $('b-bg-stepper').style.opacity = s.isInf ? '0.45' : '1';
     $('b-bg-input').disabled = s.isInf;
     $('b-bg-minus').disabled = s.isInf;
@@ -433,7 +1082,7 @@
     }
 
     var effCoc = Calc.effectiveCoc(s.cocMm, s.crop, GEAR);
-    $('b-coc-input').value = s.cocMm;
+    syncInputValue($('b-coc-input'), s.cocMm);
     $('b-coc-summary').textContent = s.crop > 1
       ? s.cocMm.toFixed(3) + 'mm → S35 유효 ' + effCoc.toFixed(3) + 'mm'
       : s.cocMm.toFixed(3) + 'mm';
@@ -470,7 +1119,8 @@
         : '인물(' + fmtM(s.subjectM) + ')과 배경(' + fmtM(s.backgroundM) + ')의 조화평균 지점에 초점을 맞추세요.';
     }
 
-    setSticky('b-sticky', statusCls, headline, s.focalMm + 'mm' + (s.crop > 1 ? ' S35' : ''));
+    var bStickyText = !res.achievable ? ('불가 · 필요 ' + fmtF(res.requiredFNumber)) : headline;
+    setSticky('b-sticky', statusCls, bStickyText, s.focalMm + 'mm' + (s.crop > 1 ? ' S35' : ''));
 
     var dofLine = res.dofCheck
       ? '실제 선명 구간 (' + fmtF(res.recommendedFNumber) + '): ' + fmtM(res.dofCheck.nearM) + ' ~ ' + fmtM(res.dofCheck.farM)
@@ -519,7 +1169,8 @@
       profile: s.profile,
       shutterRule: s.shutterRule,
       shutterSec: s.customShutterSec,
-      availableNdStops: s.availableNdStops
+      availableNdStops: s.availableNdStops,
+      cplStops: s.cplStops
     }, GEAR);
 
     var fpsBtns = $('c-fps-chips').querySelectorAll('.chip');
@@ -544,6 +1195,11 @@
     $('c-ev-range').value = s.sceneEv;
     $('c-ev-display').textContent = 'EV ' + s.sceneEv.toFixed(1);
 
+    var cplBtns = $('c-cpl-group').querySelectorAll('.seg-btn');
+    for (var ci = 0; ci < cplBtns.length; ci++) {
+      cplBtns[ci].classList.toggle('active', Math.abs(parseFloat(cplBtns[ci].getAttribute('data-val')) - s.cplStops) < 0.05);
+    }
+
     var ruleBtns = $('c-shutter-rule-group').querySelectorAll('.seg-btn');
     for (var r = 0; r < ruleBtns.length; r++) {
       ruleBtns[r].classList.toggle('active', ruleBtns[r].getAttribute('data-val') === s.shutterRule);
@@ -552,62 +1208,61 @@
     $('c-shutter-custom').value = String(s.customShutterSec);
     $('c-avail-nd').value = String(s.availableNdStops);
 
+    var disp = Calc.formatTabCDisplay(res, GEAR);
     var card = $('c-result');
-    var hasErr = res.warnings.some(function (w) { return w.level === 'error'; });
-    var hasWarn = res.warnings.some(function (w) { return w.level === 'warn'; });
-    var statusCls = hasErr ? 'status-err' : (hasWarn ? 'status-warn' : 'status-ok');
-    var tagCls = hasErr ? 'tag-err' : (hasWarn ? 'tag-warn' : 'tag-ok');
-    card.className = 'result-card ' + statusCls;
+    card.className = 'result-card ' + disp.statusCls;
 
-    var maxVideoIso = GEAR.camera.iso_video.extended[1];
-    var headline;
-    var why;
-    var isoValText;
-    var isoSub;
-    if (res.isBright) {
-      var targetIso = res.nd.residualStops < -0.15 ? res.snappedIsoWithNd : res.baseIso;
-      if (res.nd.exceedsSingleFilter) {
-        headline = res.shutter.label + '초 · ND1000 초과 (약 ' + res.neededNdStops.toFixed(1) + '스톱)';
-        isoValText = 'ISO ' + res.baseIso;
-        isoSub = '단일 ND1000으로 +' + res.nd.residualStops.toFixed(1) + '스톱 과노출 → 겹침 ND 또는 조리개 조이기';
-      } else if (targetIso && targetIso !== res.baseIso) {
-        headline = res.shutter.label + '초 · ' + res.nd.filter.name + ' · ISO ' + targetIso;
-        isoValText = 'ISO ' + targetIso;
-        isoSub = '남는 ' + Math.abs(res.nd.residualStops).toFixed(1) + '스톱 → ISO ' + targetIso + '로 보정';
-      } else {
-        headline = res.shutter.label + '초 · ' + res.nd.filter.name + ' (' + res.nd.nearestStops + '스톱)';
-        isoValText = 'ISO ' + res.baseIso;
-        isoSub = 'ISO ' + res.baseIso + ' 그대로 적정 노출';
-      }
-      why = 'EV ' + s.sceneEv.toFixed(1) + '에서 ' + fmtF(s.fNumber) + '·' + res.shutter.label + '·ISO ' + res.baseIso +
-        ' 기준 약 ' + res.neededNdStops.toFixed(1) + '스톱 감광이 필요합니다.';
-    } else if (res.isoExceedsLimit) {
-      headline = res.shutter.label + '초 · ISO 한계 초과 (최대 ' + maxVideoIso + ')';
-      why = 'EV ' + s.sceneEv.toFixed(1) + '는 영상 최대 확장 ISO ' + maxVideoIso + '을 넘습니다 (필요 약 ISO ' + Math.round(res.isoFinal) + ').';
-      isoValText = '한계 초과';
-      isoSub = '필요 ISO ' + Math.round(res.isoFinal) + ' > 영상 상한 ' + maxVideoIso;
-    } else {
-      headline = res.shutter.label + '초 · ND 불필요 · ISO ' + res.isoFinalSnapped;
-      why = '어두운 장면(EV ' + s.sceneEv.toFixed(1) + ')이라 ND 없이 ISO를 올려 노출을 맞춥니다.';
-      isoValText = 'ISO ' + res.isoFinalSnapped;
-      isoSub = '계산값 ISO ' + Math.round(res.isoFinal) + (res.isoFinal > 12800 ? ' (노이즈 주의)' : ' (적정 범위)');
+    var vndActionsHtml = '';
+    if (disp.m1Desc) {
+      var m2Html = disp.m2Desc
+        ? '<div class="vnd-action-item">' +
+            '<span class="vnd-action-title">방법 2 · S-Cinetone 전환 (조리개 열기)</span>' +
+            '<p class="vnd-action-desc">' + esc(disp.m2Desc) + '</p>' +
+          '</div>'
+        : '';
+      vndActionsHtml =
+        '<div class="vnd-actions-box">' +
+          '<div class="vnd-action-item">' +
+            '<span class="vnd-action-title">방법 1 · 현재 색 방식 유지 (조리개 조이기)</span>' +
+            '<p class="vnd-action-desc">' + esc(disp.m1Desc) + '</p>' +
+          '</div>' +
+          m2Html +
+        '</div>';
+    }
+    if (disp.cplBorderlineNote || disp.wideAngleCaution) {
+      vndActionsHtml += '<div class="alert-list">' +
+        (disp.cplBorderlineNote ? '<div class="alert-item alert-info">ℹ️ ' + esc(disp.cplBorderlineNote) + '</div>' : '') +
+        (disp.wideAngleCaution ? '<div class="alert-item alert-info">ℹ️ ' + esc(disp.wideAngleCaution) + '</div>' : '') +
+      '</div>';
     }
 
-    setSticky('c-sticky', statusCls, headline, 'EV ' + s.sceneEv.toFixed(1));
+    setSticky('c-sticky', disp.statusCls, disp.stickyText, disp.stickySub);
 
     var fallbackHtml = '';
-    if (res.isBright && res.neededNdStops > s.availableNdStops + 0.15) {
-      var availName = s.availableNdStops === 0 ? 'ND가 없다면' : '보유 ND(' + s.availableNdStops + '스톱)만 쓴다면';
+    if (res.isBright && s.availableNdStops > 0 && res.neededNdStops > s.availableNdStops + 0.15) {
+      var availName = '선택한 고정 ND(' + s.availableNdStops + '스톱)만 쓴다면';
       var fbText = res.fallbackExceedsLens
         ? availName + ' f/' + GEAR.lens.aperture.min + '까지 조여도 과노출(필요 ' + fmtF(res.fallbackAperture) + ')됩니다. 더 진한 ND 필터가 꼭 필요합니다.'
         : availName + ' 조리개를 ' + fmtF(res.fallbackApertureSnapped) + '까지 조이세요 (배경 흐림 줄어듦).';
-      fallbackHtml = '<div class="alert-list"><div class="alert-item alert-info">💡 ND 부족 시 대안: ' + esc(fbText) + '</div></div>';
+      fallbackHtml = '<div class="alert-list"><div class="alert-item alert-info">💡 별도 ND 대안: ' + esc(fbText) + '</div></div>';
     }
 
+    var stackText = '';
+    if (res.nd.stackSuggestion) {
+      stackText = '<br>겹침 조합: ' + esc(res.nd.stackSuggestion) +
+        (res.snappedIsoWithStack ? ' + 추천 ISO ' + res.snappedIsoWithStack : '');
+    }
     var ndGuideHtml = res.isBright
-      ? '<div class="nd-guide-box"><span class="nd-guide-label">추천 필터 구성 (' + GEAR.lens.filter_mm + 'mm 구경)</span>' +
-          esc(res.nd.vndSuggestion) + (res.nd.stackSuggestion ? '<br>겹침 조합: ' + esc(res.nd.stackSuggestion) : '') +
-        '</div>'
+      ? '<details class="compact-details nd-guide-details">' +
+          '<summary>표준 고정 ND 참고 (' + GEAR.lens.filter_mm + 'mm · 별도 구매 시)</summary>' +
+          '<div class="nd-guide-box">' +
+            '단일: ' + esc(res.nd.filter.name) + ' (' + res.nd.nearestStops + '스톱)' +
+            (res.snappedIsoWithNd && !res.nd.exceedsSingleFilter ? ' · ISO ' + res.snappedIsoWithNd : '') +
+            ' · 정확 필요 ' + res.neededNdStops.toFixed(1) + '스톱' +
+            stackText +
+          '</div>' +
+          renderWarnings(disp.fixedNdWarnings) +
+        '</details>'
       : '';
 
     var profileTag = s.profile === 'slog3'
@@ -615,9 +1270,9 @@
       : '표준 (ISO ' + GEAR.camera.iso_video.native[0] + ')';
 
     card.innerHTML =
-      '<span class="status-tag ' + tagCls + '">' + s.fps + 'p · ' + esc(profileTag) + '</span>' +
-      '<h2 class="result-headline">' + esc(headline) + '</h2>' +
-      '<p class="result-why">' + esc(why) + '</p>' +
+      '<span class="status-tag ' + disp.tagCls + '">' + s.fps + 'p · ' + esc(profileTag) + '</span>' +
+      '<h2 class="result-headline">' + esc(disp.headline) + '</h2>' +
+      '<p class="result-why">' + esc(disp.why) + '</p>' +
       '<div class="metric-grid cols-3">' +
         '<div class="metric-box">' +
           '<span class="metric-label">고정 셔터</span>' +
@@ -625,19 +1280,20 @@
           '<span class="metric-sub">' + esc(res.shutter.note) + '</span>' +
         '</div>' +
         '<div class="metric-box">' +
-          '<span class="metric-label">필요 ND</span>' +
-          '<span class="metric-val">' + (res.isBright ? res.nd.filter.name + ' (' + res.nd.nearestStops + '스톱)' : '불필요') + '</span>' +
-          '<span class="metric-sub">' + (res.isBright ? '정확 필요 ' + res.neededNdStops.toFixed(1) + '스톱' : '필터를 빼고 촬영') + '</span>' +
+          '<span class="metric-label">H&amp;Y VND 다이얼</span>' +
+          '<span class="metric-val">' + esc(disp.vndVal) + '</span>' +
+          '<span class="metric-sub">' + esc(disp.vndSub) + '</span>' +
         '</div>' +
         '<div class="metric-box">' +
-          '<span class="metric-label">추천 ISO</span>' +
-          '<span class="metric-val">' + esc(isoValText) + '</span>' +
-          '<span class="metric-sub">' + esc(isoSub) + '</span>' +
+          '<span class="metric-label">추천 ISO · 대안</span>' +
+          '<span class="metric-val">' + esc(disp.isoValText) + '</span>' +
+          '<span class="metric-sub">' + esc(disp.isoSub) + '</span>' +
         '</div>' +
       '</div>' +
-      ndGuideHtml +
+      vndActionsHtml +
       fallbackHtml +
-      renderWarnings(res.warnings);
+      renderWarnings(disp.visibleWarnings) +
+      ndGuideHtml;
   }
 
   // ---------- TAB D: 기본 계산기 ----------
@@ -673,7 +1329,7 @@
 
   function renderTabDExp() {
     var e = state.tabD.exp;
-    syncDExpIsoOptions(e.mode);
+    syncDExpModeOptions(e.mode);
     var res = solveCurrentDExp();
 
     var mBtns = $('d-exp-mode').querySelectorAll('.seg-btn');
@@ -706,7 +1362,7 @@
     $('d-exp-shutter').disabled = (e.solveFor === 'shutter');
     $('d-exp-iso').disabled = (e.solveFor === 'iso');
 
-    $('d-exp-ev').value = isFinite(res.ev) ? Number(res.ev.toFixed(2)) : e.ev;
+    syncInputValue($('d-exp-ev'), isFinite(res.ev) ? Number(res.ev.toFixed(2)) : e.ev);
     if (e.solveFor !== 'aperture' || res.snappedAperture) {
       $('d-exp-aperture').value = String(e.solveFor === 'aperture' ? res.snappedAperture : e.fNumber);
     }
@@ -718,34 +1374,15 @@
     }
     $('d-exp-nd').value = String(e.ndStops);
 
-    var headline;
-    var why;
-    if (e.solveFor === 'ev') {
-      headline = 'EV100 = ' + res.ev.toFixed(2);
-      why = fmtF(res.fNumber) + ' · ' + res.shutterLabel + ' · ISO ' + res.iso + (res.ndStops ? ' · ND ' + res.ndStops + '스톱' : '') + ' 기준 장면 밝기입니다.';
-    } else if (e.solveFor === 'aperture') {
-      headline = '필요 조리개 ' + fmtF(res.fNumber) + (res.snappedAperture ? ' (추천 f/' + res.snappedAperture + ')' : ' (렌즈 한계 초과 · 불가)');
-      why = 'EV ' + res.ev.toFixed(1) + '에서 ' + res.shutterLabel + '·ISO ' + res.iso + '을 맞추는 조리개입니다.';
-    } else if (e.solveFor === 'shutter') {
-      headline = '필요 셔터 ' + res.shutterLabel + (res.snappedShutter ? ' (스텝 ' + res.snappedShutter.label + ')' : ' (셔터 한계 초과 · 불가)');
-      why = 'EV ' + res.ev.toFixed(1) + '에서 ' + fmtF(res.fNumber) + '·ISO ' + res.iso + '을 맞추는 셔터 속도입니다.';
-    } else {
-      headline = '필요 ISO ' + Math.round(res.iso) + (res.snappedIso ? ' (스텝 ' + res.snappedIso + ')' : ' (ISO 한계 초과 · 불가)');
-      why = 'EV ' + res.ev.toFixed(1) + '에서 ' + fmtF(res.fNumber) + '·' + res.shutterLabel + '을 맞추는 감도입니다.';
-    }
-
-    var hasErr = res.warnings.some(function (w) { return w.level === 'error'; });
-    var hasWarn = res.warnings.some(function (w) { return w.level === 'warn'; });
-    var statusCls = hasErr ? 'status-err' : (hasWarn ? 'status-warn' : 'status-ok');
-
-    setSticky('d-exp-sticky', statusCls, headline, e.mode === 'movie' ? (e.fps + 'p') : '');
+    var disp = Calc.formatTabDExpDisplay(res, { mode: e.mode, fps: e.fps });
+    setSticky('d-exp-sticky', disp.statusCls, disp.stickyText, disp.stickySub);
 
     var card = $('d-exp-result');
-    card.className = 'result-card ' + statusCls;
+    card.className = 'result-card ' + disp.statusCls;
     card.innerHTML =
-      '<span class="status-tag ' + (hasErr ? 'tag-err' : (hasWarn ? 'tag-warn' : 'tag-ok')) + '">노출 계산 결과</span>' +
-      '<h2 class="result-headline">' + esc(headline) + '</h2>' +
-      '<p class="result-why">' + esc(why) + '</p>' +
+      '<span class="status-tag ' + disp.tagCls + '">노출 계산 결과</span>' +
+      '<h2 class="result-headline">' + esc(disp.headline) + '</h2>' +
+      '<p class="result-why">' + esc(disp.why) + '</p>' +
       renderWarnings(res.warnings);
   }
 
@@ -767,8 +1404,8 @@
     $('d-dof-min-focus-hint').textContent = '최소 초점거리: ' + res.minFocus.meters.toFixed(2) + 'm (' + res.minFocus.label + ')' +
       (d.crop > 1 ? ' · S35 유효 CoC ' + res.effectiveCocMm.toFixed(3) + 'mm' : '');
     $('d-dof-aperture').value = String(d.fNumber);
-    $('d-dof-dist').value = d.distM;
-    $('d-dof-coc').value = d.cocMm;
+    syncInputValue($('d-dof-dist'), d.distM);
+    syncInputValue($('d-dof-coc'), d.cocMm);
 
     var hasErr = res.warnings.some(function (w) { return w.level === 'error'; });
     var hasWarn = res.warnings.some(function (w) { return w.level === 'warn'; });
@@ -816,14 +1453,14 @@
     $('d-fov-focal-val').textContent = f.focalMm + ' mm (환산 ' + res.equivFocalMm.toFixed(1).replace(/\.0$/, '') + 'mm)';
     $('d-fov-min-focus-hint').textContent = '최소 초점거리: ' + res.minFocus.meters.toFixed(2) + 'm (' + res.minFocus.label + ')' +
       (res.maxMag ? ' · 최대배율 ' + res.maxMag.ratioLabel + ' (' + res.maxMag.label + ')' : '');
-    $('d-fov-dist').value = f.distM;
+    syncInputValue($('d-fov-dist'), f.distM);
 
     var hasErr = res.warnings.some(function (w) { return w.level === 'error'; });
     var hasWarn = res.warnings.some(function (w) { return w.level === 'warn'; });
     var statusCls = hasErr ? 'status-err' : (hasWarn ? 'status-warn' : 'status-ok');
     var headline = '가로 ' + res.hDeg.toFixed(1) + '° · 세로 ' + res.vDeg.toFixed(1) + '°';
 
-    setSticky('d-fov-sticky', statusCls, headline, fmtM(res.widthM) + ' × ' + fmtM(res.heightM));
+    setSticky('d-fov-sticky', statusCls, res.hDeg.toFixed(1) + '° × ' + res.vDeg.toFixed(1) + '°', fmtM(res.widthM) + ' × ' + fmtM(res.heightM));
 
     var card = $('d-fov-result');
     card.className = 'result-card ' + statusCls;
@@ -858,6 +1495,9 @@
   function renderTabE() {
     var c = GEAR.camera;
     var l = GEAR.lens;
+    var f = GEAR.filter;
+    var vndMinS = (Math.log(f.vnd_factor[0]) / Math.LN2).toFixed(1);
+    var vndMaxS = (Math.log(f.vnd_factor[1]) / Math.LN2).toFixed(1);
     var sources = [
       { label: 'Sony a7C II 스펙 (B&H)', url: c.sensor_mm.src },
       { label: 'Sony a7C II 영상 모드 리뷰', url: c.video_modes_src },
@@ -867,10 +1507,21 @@
 
     $('e-gear-content').innerHTML =
       '<div class="panel">' +
+        '<h2 class="panel-title">내 필터 · 촬영 환경</h2>' +
+        '<table class="spec-table">' +
+          '<tr><th>보유 필터</th><td>' + esc(f.name) + ' (' + f.size_mm + 'mm 일체형)</td></tr>' +
+          '<tr><th>가변 ND 범위</th><td>ND' + f.vnd_factor[0] + '~ND' + f.vnd_factor[1] + ' (약 ' + vndMinS + '~' + vndMaxS + '스톱)</td></tr>' +
+          '<tr><th>CPL 추가 감광</th><td>약 ' + f.cpl_stops.min + '~' + f.cpl_stops.max + '스톱 (기본 ' + f.cpl_stops.default + '스톱) <span class="status-tag tag-warn" style="margin:0">확인 필요</span><div class="hint-line">' + esc(f.cpl_stops.note) + ' · 해와 90° 방향에서 하늘 감광 최대</div></td></tr>' +
+          '<tr><th>조명 · 반사판</th><td>' + esc(f.lighting) + '</td></tr>' +
+          '<tr><th>주 촬영 · 비중</th><td>인물(인터뷰·포트레이트), 여행·풍경 · 사진≈영상 · 영상은 S-Log3 위주</td></tr>' +
+        '</table>' +
+      '</div>' +
+
+      '<div class="panel">' +
         '<h2 class="panel-title">카메라: ' + esc(c.name) + '</h2>' +
         '<table class="spec-table">' +
           '<tr><th>센서 크기</th><td>' + c.sensor_mm.w + ' × ' + c.sensor_mm.h + ' mm (풀프레임)</td></tr>' +
-          '<tr><th>해상도</th><td>' + c.resolution_px.w + ' × ' + c.resolution_px.h + ' px (약 33MP)</td></tr>' +
+          '<tr><th>해상도</th><td>' + c.resolution_px.w + ' × ' + c.resolution_px.h + ' px (약 ' + Calc.cameraMegapixels(GEAR) + 'MP)</td></tr>' +
           '<tr><th>사진 ISO</th><td>네이티브 ' + c.iso_photo.native[0] + '~' + c.iso_photo.native[1] + ' / 확장 ' + c.iso_photo.extended[0] + '~' + c.iso_photo.extended[1] + '</td></tr>' +
           '<tr><th>영상 ISO</th><td>네이티브 ' + c.iso_video.native[0] + '~' + c.iso_video.native[1] + ' / 확장 ' + c.iso_video.extended[0] + '~' + c.iso_video.extended[1] + '</td></tr>' +
           '<tr><th>S-Log3 최소 ISO</th><td>' + c.slog3_min_iso.value + ' <span class="status-tag tag-warn" style="margin:0">확인 필요</span><div class="hint-line">' + esc(c.slog3_min_iso.note) + '</div></td></tr>' +
@@ -910,10 +1561,40 @@
     $('btn-home').addEventListener('click', function () { setView('home'); });
     $('btn-home-pill').addEventListener('click', function () { setView('home'); });
 
+    $('home-preset-grid').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.preset-card');
+      if (!btn) return;
+      var pid = btn.getAttribute('data-preset-id');
+      var preset = null;
+      for (var pIdx = 0; pIdx < Calc.HOME_PRESETS.length; pIdx++) {
+        if (Calc.HOME_PRESETS[pIdx].id === pid) {
+          preset = Calc.HOME_PRESETS[pIdx];
+          break;
+        }
+      }
+      if (!preset) return;
+      if (preset.patch.tabA) Object.assign(state.tabA, preset.patch.tabA);
+      if (preset.patch.tabB) Object.assign(state.tabB, preset.patch.tabB);
+      if (preset.patch.tabC) Object.assign(state.tabC, preset.patch.tabC);
+      saveState();
+      if (preset.targetTab === 'tab-a') renderTabA();
+      else if (preset.targetTab === 'tab-b') renderTabB();
+      else if (preset.targetTab === 'tab-c') renderTabC();
+      setView(preset.targetTab);
+    });
+
     var gotoBtns = document.querySelectorAll('[data-goto]');
     for (var i = 0; i < gotoBtns.length; i++) {
       gotoBtns[i].addEventListener('click', function () {
-        setView(this.getAttribute('data-goto'));
+        var target = this.getAttribute('data-goto');
+        var sub = this.getAttribute('data-sub');
+        if (target === 'tab-a' && (sub === 'dr' || sub === 'sun' || sub === 'coach')) {
+          state.tabA.sub = sub;
+          if (sub !== 'sun') stopCompass();
+          saveState();
+          renderTabA();
+        }
+        setView(target);
       });
     }
 
@@ -923,6 +1604,300 @@
         setView(this.getAttribute('data-tab'));
       });
     }
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) stopCompass();
+    });
+
+    // Tab A subtab & Sun events
+    $('a-subtab-bar').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.seg-btn');
+      if (!btn) return;
+      var nextSub = btn.getAttribute('data-sub');
+      state.tabA.sub = nextSub;
+      if (nextSub !== 'sun') stopCompass();
+      saveState();
+      renderTabA();
+    });
+    $('a-sun-time-chips').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.chip');
+      if (!btn) return;
+      var preset = btn.getAttribute('data-preset');
+      if (preset === 'now') {
+        state.tabA.sunMinutes = null;
+      } else {
+        var parts = getSunDateParts(state.tabA);
+        var events = Calc.solarEventsForDate({
+          lat: state.tabA.sunLat,
+          lon: state.tabA.sunLon,
+          year: parts.year,
+          month: parts.month,
+          day: parts.day,
+          tzOffsetMin: state.tabA.sunTzMin
+        });
+        if (preset === 'morning_golden' && events.sunriseMin !== null) {
+          state.tabA.sunMinutes = Math.round(events.sunriseMin + 25);
+        } else if (preset === 'noon') {
+          state.tabA.sunMinutes = Math.round(events.solarNoonMin);
+        } else if (preset === 'evening_golden' && events.sunsetMin !== null) {
+          state.tabA.sunMinutes = Math.round(events.sunsetMin - 30);
+        } else if (preset === 'blue' && events.sunsetMin !== null) {
+          state.tabA.sunMinutes = Math.round(events.sunsetMin + 15);
+        }
+      }
+      saveState();
+      renderTabASun();
+    });
+    $('a-sun-time-range').addEventListener('input', function () {
+      state.tabA.sunMinutes = Number(this.value);
+      saveState();
+      renderTabASun();
+    });
+    $('a-sun-time-minus').addEventListener('click', function () {
+      var cur = getSunDateParts(state.tabA).minutesLocal;
+      state.tabA.sunMinutes = ((Math.round(cur) - 30) % 1440 + 1440) % 1440;
+      saveState();
+      renderTabASun();
+    });
+    $('a-sun-time-plus').addEventListener('click', function () {
+      var cur = getSunDateParts(state.tabA).minutesLocal;
+      state.tabA.sunMinutes = (Math.round(cur) + 30) % 1440;
+      saveState();
+      renderTabASun();
+    });
+    $('a-sun-date').addEventListener('change', function () {
+      state.tabA.sunDate = this.value;
+      saveState();
+      renderTabASun();
+    });
+    $('a-sun-date-today').addEventListener('click', function () {
+      state.tabA.sunDate = '';
+      saveState();
+      renderTabASun();
+    });
+    $('a-sun-date-tomorrow').addEventListener('click', function () {
+      var d = new Date();
+      d.setDate(d.getDate() + 1);
+      var y = d.getFullYear();
+      var m = d.getMonth() + 1;
+      var day = d.getDate();
+      state.tabA.sunDate = y + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+      saveState();
+      renderTabASun();
+    });
+    $('a-sun-gps-btn').addEventListener('click', function () {
+      var statusEl = $('a-sun-loc-status');
+      if (!navigator.geolocation) {
+        if (statusEl) statusEl.textContent = '위치 정보(GPS)를 지원하지 않는 환경입니다. 아래 도시 버튼을 선택하세요.';
+        return;
+      }
+      if (statusEl) statusEl.textContent = '현재 위치(GPS) 확인 중…';
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        state.tabA.sunLat = Number(pos.coords.latitude.toFixed(4));
+        state.tabA.sunLon = Number(pos.coords.longitude.toFixed(4));
+        state.tabA.sunTzMin = -new Date().getTimezoneOffset();
+        state.tabA.sunCityId = 'gps';
+        state.tabA.sunCityName = '현재 위치(GPS)';
+        if (statusEl) statusEl.textContent = 'GPS 좌표를 적용했습니다 (' + state.tabA.sunLat + ', ' + state.tabA.sunLon + ').';
+        saveState();
+        renderTabASun();
+      }, function () {
+        if (statusEl) statusEl.textContent = '현재 위치를 가져오지 못했습니다 (HTTPS·위치 권한 확인). 아래 도시 버튼을 선택하세요.';
+      }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
+    });
+    $('a-sun-compass-btn').addEventListener('click', function () {
+      if (compassActive) {
+        stopCompass();
+        renderTabASun();
+      } else {
+        startCompass();
+      }
+    });
+    function selectSunCity(cityId) {
+      var city = null;
+      for (var ci = 0; ci < Calc.TRAVEL_CITIES.length; ci++) {
+        if (Calc.TRAVEL_CITIES[ci].id === cityId) {
+          city = Calc.TRAVEL_CITIES[ci];
+          break;
+        }
+      }
+      if (!city) return;
+      state.tabA.sunCityId = city.id;
+      state.tabA.sunCityName = city.name;
+      state.tabA.sunLat = city.lat;
+      state.tabA.sunLon = city.lon;
+      state.tabA.sunTzMin = city.tzOffsetMin;
+      if ($('a-sun-loc-status')) {
+        $('a-sun-loc-status').textContent = city.name + ' (' + city.tzNote + ') 기준입니다.';
+      }
+      saveState();
+      renderTabASun();
+    }
+    $('a-sun-city-chips').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.chip');
+      if (!btn) return;
+      selectSunCity(btn.getAttribute('data-city-id'));
+    });
+    $('a-sun-city-select').addEventListener('change', function () {
+      selectSunCity(this.value);
+    });
+    $('a-sun-lat').addEventListener('input', function () {
+      var v = parseFloat(this.value);
+      if (isFinite(v) && v >= -89 && v <= 89) {
+        state.tabA.sunLat = v;
+        state.tabA.sunCityId = 'custom';
+        state.tabA.sunCityName = '직접 좌표';
+        saveState();
+        typingInputEl = this;
+        try {
+          renderTabASun();
+        } finally {
+          typingInputEl = null;
+        }
+      }
+    });
+    $('a-sun-lat').addEventListener('blur', function () { renderTabASun(); });
+    $('a-sun-lon').addEventListener('input', function () {
+      var v = parseFloat(this.value);
+      if (isFinite(v) && v >= -180 && v <= 180) {
+        state.tabA.sunLon = v;
+        state.tabA.sunCityId = 'custom';
+        state.tabA.sunCityName = '직접 좌표';
+        saveState();
+        typingInputEl = this;
+        try {
+          renderTabASun();
+        } finally {
+          typingInputEl = null;
+        }
+      }
+    });
+    $('a-sun-lon').addEventListener('blur', function () { renderTabASun(); });
+    $('a-sun-tz').addEventListener('input', function () {
+      var v = parseFloat(this.value);
+      if (isFinite(v) && v >= -12 && v <= 14) {
+        state.tabA.sunTzMin = Math.round(v * 60);
+        state.tabA.sunCityId = 'custom';
+        state.tabA.sunCityName = '직접 좌표';
+        saveState();
+        typingInputEl = this;
+        try {
+          renderTabASun();
+        } finally {
+          typingInputEl = null;
+        }
+      }
+    });
+    $('a-sun-tz').addEventListener('blur', function () { renderTabASun(); });
+    $('a-sun-result').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('#a-sun-apply-c');
+      if (!btn) return;
+      var evVal = parseFloat(btn.getAttribute('data-ev'));
+      if (isFinite(evVal)) {
+        state.tabC.sceneEv = evVal;
+        saveState();
+        renderTabC();
+        setView('tab-c');
+      }
+    });
+
+    // Tab A Photo Coach events
+    $('a-coach-file-btn').addEventListener('click', function () {
+      $('a-coach-file').click();
+    });
+    $('a-coach-file').addEventListener('change', function () {
+      if (this.files && this.files[0]) {
+        handleCoachFile(this.files[0]);
+      }
+    });
+    $('a-coach-goal-group').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.seg-btn');
+      if (!btn) return;
+      state.tabA.coachGoal = btn.getAttribute('data-goal');
+      saveState();
+      renderTabACoach();
+    });
+    $('a-coach-filter-group').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.chip');
+      if (!btn) return;
+      state.tabA.coachFilterStops = parseFloat(btn.getAttribute('data-stops'));
+      saveState();
+      renderTabACoach();
+    });
+    $('a-coach-look-chips').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.chip');
+      if (!btn) return;
+      state.tabA.coachLook = btn.getAttribute('data-look');
+      saveState();
+      renderTabACoach();
+    });
+    $('a-coach-look-select').addEventListener('change', function () {
+      state.tabA.coachLook = this.value;
+      saveState();
+      renderTabACoach();
+    });
+    $('a-coach-vprof-group').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.seg-btn');
+      if (!btn) return;
+      state.tabA.coachVideoProfile = btn.getAttribute('data-val');
+      saveState();
+      renderTabACoach();
+    });
+    $('a-coach-vfps-chips').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.chip');
+      if (!btn) return;
+      state.tabA.coachVideoFps = Number(btn.getAttribute('data-fps'));
+      saveState();
+      renderTabACoach();
+    });
+    $('a-coach-man-apply').addEventListener('click', function () {
+      if (!lastCoachPhoto) {
+        if ($('a-coach-file-status')) $('a-coach-file-status').textContent = '먼저 위 버튼으로 사진 1장을 불러와 주세요.';
+        return;
+      }
+      var ap = parseFloat($('a-coach-man-ap').value);
+      var sh = parseFloat($('a-coach-man-sh').value);
+      var iso = parseFloat($('a-coach-man-iso').value);
+      lastCoachPhoto.exif = Object.assign({}, lastCoachPhoto.exif || {}, {
+        found: true,
+        fNumber: ap,
+        shutterSec: sh,
+        shutterLabel: Calc.formatShutter(sh),
+        iso: iso
+      });
+      renderTabACoach();
+    });
+    $('a-coach-result').addEventListener('click', function (ev) {
+      var drBtn = ev.target.closest('#a-coach-apply-dr');
+      if (drBtn) {
+        var diff = parseFloat(drBtn.getAttribute('data-diff'));
+        if (isFinite(diff)) {
+          state.tabA.presetId = null;
+          state.tabA.stopDiff = diff;
+          state.tabA.sub = 'dr';
+          saveState();
+          renderTabA();
+        }
+        return;
+      }
+      var cBtn = ev.target.closest('#a-coach-apply-c');
+      if (cBtn) {
+        var evVal = parseFloat(cBtn.getAttribute('data-ev'));
+        if (isFinite(evVal)) {
+          state.tabC.sceneEv = evVal;
+          state.tabC.profile = state.tabA.coachVideoProfile;
+          state.tabC.fps = state.tabA.coachVideoFps;
+          saveState();
+          renderTabC();
+          setView('tab-c');
+        }
+        return;
+      }
+      var gotoC = ev.target.closest('[data-goto="tab-c"]');
+      if (gotoC) {
+        setView('tab-c');
+      }
+    });
 
     // Tab A events
     $('a-mode-group').addEventListener('click', function (ev) {
@@ -991,8 +1966,16 @@
       if (v > 0) {
         state.tabB.subjectM = v;
         saveState();
-        renderTabB();
+        typingInputEl = this;
+        try {
+          renderTabB();
+        } finally {
+          typingInputEl = null;
+        }
       }
+    });
+    $('b-subject-input').addEventListener('blur', function () {
+      renderTabB();
     });
     $('b-sub-minus').addEventListener('click', function () {
       state.tabB.subjectM = Math.max(0.2, Number((state.tabB.subjectM - 0.5).toFixed(1)));
@@ -1024,8 +2007,16 @@
         state.tabB.isInf = false;
         state.tabB.backgroundM = v;
         saveState();
-        renderTabB();
+        typingInputEl = this;
+        try {
+          renderTabB();
+        } finally {
+          typingInputEl = null;
+        }
       }
+    });
+    $('b-bg-input').addEventListener('blur', function () {
+      renderTabB();
     });
     $('b-bg-minus').addEventListener('click', function () {
       state.tabB.isInf = false;
@@ -1052,8 +2043,16 @@
       if (v >= 0.005 && v <= 0.1) {
         state.tabB.cocMm = v;
         saveState();
-        renderTabB();
+        typingInputEl = this;
+        try {
+          renderTabB();
+        } finally {
+          typingInputEl = null;
+        }
       }
+    });
+    $('b-coc-input').addEventListener('blur', function () {
+      renderTabB();
     });
 
     // Tab C events
@@ -1102,6 +2101,13 @@
     });
     $('c-ev-plus').addEventListener('click', function () {
       state.tabC.sceneEv = Math.min(17, Number((state.tabC.sceneEv + 0.5).toFixed(1)));
+      saveState();
+      renderTabC();
+    });
+    $('c-cpl-group').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.seg-btn');
+      if (!btn) return;
+      state.tabC.cplStops = parseFloat(btn.getAttribute('data-val'));
       saveState();
       renderTabC();
     });
@@ -1180,8 +2186,16 @@
       if (isFinite(v)) {
         state.tabD.exp.ev = v;
         saveState();
-        renderTabDExp();
+        typingInputEl = this;
+        try {
+          renderTabDExp();
+        } finally {
+          typingInputEl = null;
+        }
       }
+    });
+    $('d-exp-ev').addEventListener('blur', function () {
+      renderTabDExp();
     });
     $('d-exp-aperture').addEventListener('change', function () {
       state.tabD.exp.fNumber = Number(this.value);
@@ -1234,16 +2248,32 @@
       if (v > 0) {
         state.tabD.dof.distM = v;
         saveState();
-        renderTabDDof();
+        typingInputEl = this;
+        try {
+          renderTabDDof();
+        } finally {
+          typingInputEl = null;
+        }
       }
+    });
+    $('d-dof-dist').addEventListener('blur', function () {
+      renderTabDDof();
     });
     $('d-dof-coc').addEventListener('input', function () {
       var v = parseFloat(this.value);
       if (v >= 0.005) {
         state.tabD.dof.cocMm = v;
         saveState();
-        renderTabDDof();
+        typingInputEl = this;
+        try {
+          renderTabDDof();
+        } finally {
+          typingInputEl = null;
+        }
       }
+    });
+    $('d-dof-coc').addEventListener('blur', function () {
+      renderTabDDof();
     });
 
     // D3 FOV
@@ -1271,8 +2301,16 @@
       if (v > 0) {
         state.tabD.fov.distM = v;
         saveState();
-        renderTabDFov();
+        typingInputEl = this;
+        try {
+          renderTabDFov();
+        } finally {
+          typingInputEl = null;
+        }
       }
+    });
+    $('d-fov-dist').addEventListener('blur', function () {
+      renderTabDFov();
     });
     $('d-fov-minus').addEventListener('click', function () {
       state.tabD.fov.distM = Math.max(0.2, Number((state.tabD.fov.distM - 1).toFixed(1)));

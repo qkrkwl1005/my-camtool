@@ -93,3 +93,119 @@
   1. Generate a real 180×180 PNG `apple-touch-icon.png` (and 192/512 PNG manifest icons) and add them to `index.html`, `manifest.webmanifest`, and `sw.js` (`my-camtool-v3`).
   2. Visually verify sticky answer bar height, 375px wrapping, and touch spacing on a real iPhone Safari viewport (portrait & landscape).
   3. Generate Tab C quick aperture chips dynamically from `gear.json` and compute compensated ISO for stacked ND (>10 stops) recommendations.
+
+
+## Round 3 — score 95/100
+- Correct math: 29/30 — Added `solveMyVnd` for the owner's `H&Y HD NOVA ND3-32 + CPL (67mm)` across all 4 regimes (`none`, `below_min`, `in_range`, `exceeds`) with CPL uncertainty ranges (`1.0~1.5` stops), S-Cinetone (`-3.0` stops) conversion math, and stacked ND compensated ISO (`snappedIsoWithStack`), all verified against `ev100` round-trips alongside all Round 2 Both-Sharp (`s/(s-f)`), 16:9 video FOV, and Super35 CoC assertions. Deducted 1 point strictly: close-focus FOV width still displays the far-field approximation alongside the `max_magnification` warning rather than an interpolated magnification curve.
+- Gear accuracy: 15/15 — Owner filter limits (`vnd_factor: [3, 32]`, `cpl_stops: 1.0~1.5` marked `확인 필요` / `verified: false`, natural-light-only note) are defined in `gear.json` and synced verbatim with `Calc.DEFAULT_GEAR` via test; Tab C quick aperture chips and CPL options are generated dynamically from `gear.json`; all unverified/interpolated parameters remain clearly labeled.
+- Usefulness on set: 19/20 — Fully tailored to `MY_GEAR.md`: home screen leads with balanced 1-tap photo/video portrait & travel presets; Tab C guides directly in `H&Y VND` dial stops + CPL uncertainty range and surfaces both `조리개 f/9` and `S-Cinetone(ISO 100)` fixes when sunny S-Log3 24p f/2.8 exceeds VND; Tab A ranks natural-light solutions (`방향·시간 → 얼굴 노출 → S-Log3 DR / 사진 브라케팅 → CPL 해와 90°`) with reflector clearly marked optional (`있으면 좋음` / `선택`); Tab E documents the full owner filter and shooting profile. Deducted 1 point strictly: layout has not been visually verified on a live iPhone Safari viewport in this `node tests.js`-only run.
+- Code quality: 14/15 — Pure UMD `calc.js` with zero DOM dependencies, zero build step, clean separation between pure gear/math solvers (`HOME_PRESETS`, `solveMyVnd`, `solveVideoNd`, `evaluateSkySubject`) and `app.js` UI rendering, dynamic gear-driven controls, and no dead code. Deducted 1 point strictly: `DEFAULT_GEAR` stays duplicated in `calc.js` (test-enforced) for `file://` offline use, and UI wiring is checked via static assertions rather than a headless DOM test runner.
+- PWA / offline: 8/10 — Valid `manifest.webmanifest` updated for H&Y VND+CPL and `sw.js` bumped to `my-camtool-v3`. Deducted 2 points strictly: `apple-touch-icon` still points to `icon.svg` (ignored by iOS Safari) and `manifest.webmanifest` lacks raster PNG icon fallbacks because generating binary PNG files is outside the `node tests.js`-only shell constraint.
+- Privacy / originality: 10/10 — Zero trackers, zero runtime external requests, 100% original code and custom SVG icon, safe `try/catch` `localStorage` (`my_camtool_state_v2`).
+- Tests: 174 passed / 0 failed
+- Top 3 fixes for next round
+  1. Generate real raster PNG icons (`apple-touch-icon.png` 180×180 and manifest 192/512 PNGs) and add them to `index.html`, `manifest.webmanifest`, and `sw.js` (`my-camtool-v4`).
+  2. Visually verify the new home preset grid, Tab C `vnd-actions-box`, and sticky bars on a physical 375px iPhone Safari viewport (portrait & landscape).
+  3. Add a headless DOM integration test (or JSDOM/Playwright test) for preset click-throughs and Tab C/A UI state rendering.
+
+
+## Opus 최종 검토
+
+기준: `gear.json` · `MY_GEAR.md` · `FEATURES.md` · `RUBRIC.md`. 대상: Round 2~3이 반영된 `calc.js` · `app.js` · `index.html` · `style.css` · `tests.js`. 코드는 수정하지 않았습니다.
+`node tests.js` → **174 passed / 0 failed**. 아래 수치는 코드 식을 손으로 계산한 값입니다. 375px 레이아웃 항목은 실기기에서 확인하지 않은 **추정**입니다.
+
+**검토 1 반영 상태**
+- 해결: #1~6, 9~11, 13.
+- 부분 해결: #7. 근거리에서도 원거리 근사 폭을 헤드라인에 그대로 표시하고, 배율 기준 실폭은 경고 문구 안에만 있습니다.
+- 부분 해결: #8. sticky 요약 바를 추가했지만 아래 2번 문제가 남아 있습니다.
+- 미해결: #12. `apple-touch-icon`이 여전히 SVG입니다.
+
+### 심각도 높음
+
+1. **[계산 · VND] C탭 'S-Cinetone 전환' 대안이 VND를 '최대'로 두라고 안내함. 다이얼을 일부만 돌려야 하는 경우 1스톱 넘게 노출 부족** — `app.js:698-701`, `calc.js:897-899`
+   - 안내 문구: "S-Cinetone(ISO 100)으로 바꾸면 … H&Y VND+CPL **최대로** f/2.8 촬영 가능".
+   - 실제로 필요한 다이얼 값은 `switchToStd.dialStops`에 이미 계산되어 있지만 화면에 나오지 않습니다.
+   - 예 1: S-Log3, '약간 흐림' 프리셋 EV13.5, 24p 1/50, f/2.8.
+     - 필요 감광은 13.5 − 5.61 = 7.89스톱으로, 최대 6.25스톱을 넘어 exceeds가 됩니다.
+     - S-Cinetone으로 바꾸면 필요 감광이 4.89스톱입니다. 다이얼 약 3.6스톱(≈ND12)이면 맞습니다.
+     - 안내대로 최대(5 + CPL 1.25)로 두면 **약 1.36스톱 노출 부족**입니다.
+   - 예 2: EV14면 다이얼 4.14스톱이 맞고, 최대로 두면 약 0.86스톱 부족합니다.
+   - EV15(기본 프리셋)에서는 필요 감광 6.39스톱이 허용치 안에서 최대와 겹치므로 우연히 맞습니다. MY_GEAR #2가 강조한 'S-Cinetone 3스톱 여유' 안내가 흐린 날 장면에서 틀린 값을 줍니다.
+   - 수정 방향: `fitsVnd`이면 "VND 약 X스톱(≈NDn) · ISO 100"으로 `dialStops`를 표시합니다.
+
+2. **[휴대폰 375px · 추정] 탭 화면에서 헤더가 2줄로 늘어나 sticky 요약 바의 윗부분이 가려짐** — `index.html:19-26`, `style.css:47-61, 79-93, 334-337`
+   - 탭 화면에서는 `home-pill`("상황 고르기", 약 99px)이 보입니다.
+   - 헤더 내용 폭 343px에서 pill, 간격, 아이콘을 빼면 `brand-text`에 남는 폭은 약 198px입니다.
+   - `brand-sub` "a7C II · 35-100 F/2.8 · H&Y VND+CPL"(12px, 약 230px)은 이 폭에 들어가지 않아 2줄로 접힙니다. 그러면 헤더 높이가 약 82px가 됩니다.
+   - `.sticky-answer`는 `top: var(--header-h)`(58px)에 고정되어 있습니다. 헤더 z-index(20)가 sticky(15)보다 높아서 스크롤하면 **요약 바 윗부분 약 24px가 헤더 밑에 가려집니다.** Round 2 휴대폰 수정의 핵심인 sticky 요약이 제대로 보이지 않습니다.
+   - 수정 방향: 탭 화면에서는 `brand-sub`를 숨기거나 `white-space: nowrap; overflow: hidden`을 줍니다. 또는 헤더 높이를 고정하거나 실제 높이를 CSS 변수로 맞춥니다.
+
+### 심각도 중간
+
+3. **[계산 · VND] C탭 'VND 부족' 결과는 "VND 최대 + f/9"로 표시되지만, 테스트는 화면에 없는 다이얼 값으로 왕복 검증함** — `app.js:677-688`, `calc.js:879-884`, `tests.js`("stop-down f/9 + dial + CPL 1.25 round-trip")
+   - 조리개를 올림으로 f/9에 맞추면 다이얼은 최대보다 낮은 값(`stopDownDialStops` ≈ 4.77스톱)이어야 맞습니다. EV15, S-Log3, f/9 기준: 15 − 8.98 − 1.25 = 4.77.
+   - 화면에는 "최대 ND32 (5스톱)"이 나옵니다. 그대로 따르면 약 0.23스톱 노출 부족입니다.
+   - 테스트는 통과하지만, 테스트가 검증하는 값과 사용자가 보는 값이 다릅니다.
+   - 수정 방향: "VND 약 4.8스톱(최대 직전) + f/9"로 표시하거나, 다이얼을 최대로 두고 조리개는 '가장 가까운 값'으로 고릅니다.
+
+4. **[휴대폰 375px] sticky 한 줄 요약이 말줄임(…)으로 잘려서, 가장 중요한 ISO·'불가'가 사라짐** — `style.css:375-390`, `app.js:649, 666, 866`
+   - sticky 글자 영역은 약 245px입니다.
+   - C탭 in_range 헤드라인 "1/50초 · VND 3.1스톱 (≈ND9) · ISO 800"은 약 320px입니다.
+   - below_min 헤드라인 "1/50초 · VND 최소(ND3) · ISO 1000"은 약 260px입니다.
+   - 두 경우 모두 **맨 끝의 ISO 값이 잘립니다.** D탭 "필요 ISO 160000 (ISO 한계 초과 · 불가)"도 '불가' 부분이 잘릴 수 있습니다.
+   - 수정 방향: sticky에는 핵심 값만 넣기("VND 3.1 · ISO 800"). 또는 줄바꿈 2줄을 허용합니다.
+
+5. **[장비 한계 · 표시] C탭 카드 색과 경고가 보유하지 않은 고정 ND 기준으로 계산됨. S-Log3에서는 항상 주황색** — `calc.js:1239-1250, 1275-1292`, `app.js:615-618, 736-743`
+   - `validateExposure`는 일반 고정 ND 추천(ND128/ND1000) 기준 ISO(`clampedIsoWithNd`)로 검사합니다. 실제 안내하는 H&Y VND 기준이 아닙니다.
+   - `SLOG3_UNVERIFIED`는 S-Log3이면 항상 추가됩니다. 그래서 기본 모드(S-Log3)에서는 VND 범위 안의 정상 결과(in_range)도 exceeds와 같은 주황색입니다. 색만 보고 상태를 구분할 수 없습니다.
+   - `nd-guide-box`("표준 고정 ND 참고 · ND1000 · 겹침 ND64+ND16")와 `ND_OVEREXPOSED`는 MY_GEAR상 없는 필터 이야기입니다. 375px에서 C탭 카드가 약 1.5화면 길이로 늘어나는 주된 원인이기도 합니다.
+   - 수정 방향: 상태 색은 `myVnd.status`로 정합니다. '확인 필요'는 info 수준으로 낮춥니다. 고정 ND 참고는 `<details>`로 접습니다.
+
+### 심각도 낮음
+
+6. **[장비 한계] gear.json이 아닌 하드코딩 값이 남아 있음**
+   - 회절 기준 f/11과 '33MP' 문구: `calc.js:477-481, 586-591`.
+   - "최대 ND32 (5스톱)"의 '5스톱': `app.js:683`. `vnd_factor`에서 계산해야 합니다.
+   - S-Log3 지브라 94+, 피부 45~55: `calc.js:182`. 근거 표기가 없습니다.
+7. **[장비 한계] D탭 셔터 목록이 모드와 관계없이 전체 `SHUTTER_STEPS`(1/8000~30초)를 보여 줌** — `app.js:264-267`
+   - 기계식에서 1/8000, 영상에서 30초를 고를 수 있습니다. 경고는 뜨지만 ISO 목록처럼 `getShutterStepsForMode`로 잘라야 일관됩니다.
+8. **[계산] B탭 회절 경고 기준이 `requiredFNumber`임** — `calc.js:586`
+   - DoF 범위를 맞추는 루프가 추천값을 f/11에서 f/13으로 올려도, 필요 값이 10.9면 회절 경고가 나오지 않습니다.
+   - 추천 조리개(`recommendedFNumber`) 기준으로 판단해야 합니다.
+9. **[장비 한계] VND+CPL 광각 사용 주의가 없음**
+   - 35mm 풀프레임(대각 63°)에서 CPL은 하늘이 고르지 않게 어두워질 수 있습니다. VND를 최대 근처로 돌리면 X자 얼룩이 생길 수 있습니다.
+   - A탭 CPL 해결책과 C탭 'VND 최대' 안내에 "35mm 광각에선 하늘 얼룩 확인" 한 줄이 필요합니다.
+10. **[휴대폰 · 추정] 숫자 입력칸이 입력할 때마다 다시 그려져 값이 덮어써짐** — `app.js:468, 476, 842, 903, 952`
+    - 입력할 때마다 화면을 다시 그리면서 `input.value`를 덮어씁니다.
+    - iOS Safari에서 "1." 같은 중간 입력이 지워져 1.5m를 직접 입력하기 어려울 수 있습니다. 스테퍼와 칩으로는 피할 수 있으므로 실기기 확인이 필요합니다.
+11. **[휴대폰] `apple-touch-icon`이 SVG** — `index.html:13`. iOS 홈 화면 아이콘이 표시되지 않습니다(검토 1 #12 미해결).
+
+### 테스트 공백 (`tests.js`)
+- `switchToStd.fitsVnd`일 때 표시해야 할 `dialStops`를 확인하는 테스트가 없습니다. EV13.5 S-Log3 → S-Cinetone 다이얼 ≈ 3.64를 확인해야 합니다(1번).
+- UI 헤드라인 문자열이 calc의 결과값(`stopDownDialStops`, `switchToStd.dialStops`)과 같은지 확인하는 테스트가 없습니다. 정적 문자열 검사만 있습니다(1·3번).
+- 헤더 높이와 sticky top 값이 일치하는지 확인하는 수단이 없습니다. 375px 렌더링 테스트가 없습니다(2·4번).
+- C탭 in_range 결과에 오류·경고가 없는 '정상' 상태를 확인하는 테스트가 없습니다(5번).
+
+### 우선 수정 3가지
+1. C탭 S-Cinetone 대안에 `switchToStd.dialStops`를 표시하고, 'VND 부족' 결과에 `stopDownDialStops`를 표시하기. 각각 테스트 추가.
+2. 탭 화면 헤더를 1줄로 고정해 sticky 요약 바가 가려지지 않게 하고, sticky 문구는 핵심 값만 짧게 넣기.
+3. C탭 상태 색을 `myVnd.status` 기준으로 바꾸고, 고정 ND 참고 박스는 접기.
+
+
+## Final Polish
+
+`## Opus 최종 검토`의 지적사항 1~11번과 테스트 공백 4건 모두 반영 완료했습니다. (`gear.json` 원문과 `Calc.DEFAULT_GEAR` 일치 유지)
+
+1. **C탭 S-Cinetone 전환 대안 (`switchToStd.dialStops`) 표시**: `calc.js`에 `switchToStd.dialRange`·`stopDownDialStops`를 추가하고 `formatTabCDisplay()`가 `fitsVnd`일 때 고정 "최대" 대신 실제 필요한 `VND 약 X.X스톱(≈NDn) · ISO 100`을 출력하도록 수정했습니다 (EV13.5 기준 `3.6스톱 (≈ND12)`, EV14 기준 `4.1스톱`).
+2. **375px 탭 헤더 1줄 고정 및 sticky 요약 가림 해소**: `style.css`에서 `.app-header` 높이를 `calc(var(--header-h) + env(safe-area-inset-top))`로 고정해 `.sticky-answer`의 `top` 값과 정확히 일치시키고, `app.js` `setView()`가 탭 화면에서 `.is-tab-view` 클래스를 토글해 `.brand-sub`를 숨기며 `.brand-title` 말줄임·`.home-pill` `flex-shrink: 0`을 적용했습니다.
+3. **C탭 'VND 부족'에 `stopDownDialStops` 표시 및 왕복 일치**: `formatTabCDisplay()`와 `VND_EXCEEDS_RANGE` 메시지가 조리개 f/9 조임 시 실제 필요한 다이얼 값(`약 4.8스톱 · 최대 직전`)을 표시하도록 고쳐 화면 출력값과 EV100 왕복 계산이 일치합니다.
+4. **375px sticky 한 줄 요약 핵심값만 간결화**: `formatTabCDisplay()`, `formatTabDExpDisplay()`, `renderTabB()`, `renderTabDFov()`의 sticky 텍스트를 핵심값 위주로 축약하고(`VND 3.1 · ISO 800`, `VND 4.8 · f/9`, `불가 · ISO 313600` 등 `<= 22`자), `@media (max-width: 440px)`에서 sticky 패딩·폰트 크기를 조정했습니다.
+5. **C탭 상태 색 `myVnd.status` 기준 + 고정 ND 참고 접기**: `solveVideoNd()`가 보유 H&Y VND 기준 ISO로 노출을 판정하고 `SLOG3_UNVERIFIED`·`SUPER35_CROP`·`ND_OVEREXPOSED`를 `info` 수준으로 낮춰, S-Log3 `in_range` 결과가 초록(`status-ok`)으로 표시되도록 수정했습니다. 표준 고정 ND 참고 및 `ND_OVEREXPOSED` 안내는 접힌 `<details class="compact-details nd-guide-details">` 안으로 이동했습니다.
+6. **`gear.json` 동적화**: `cameraMegapixels()`, `diffractionLimitFNumber()`를 추가해 33MP·f/11 회절 한계를 센서 크기·해상도에서 동적 계산하고, 전자셔터 최단 셔터(`g.camera.shutter.electronic[0]`)·`ND` 최대 스톱(`vnd.vndMaxStops`)·`ND32` 문구를 모두 `gear.json`에서 읽도록 바꿨으며, S-Log3/Rec.709/RAW 지브라 수치는 일반 기준·참고값·확인 필요 근거 표기를 추가했습니다.
+7. **D탭 모드별 셔터 목록 필터링**: `app.js`에 `syncDExpModeOptions()`를 도입해 `photo_mech`(1/4000~30")·`photo_elec`(1/8000~30")·`movie`(1/8000~1")별로 `#d-exp-shutter` 옵션을 잘라 채우고, 모드 변경 시 범위를 벗어난 셔터 속도를 자동 스냅하도록 수정했습니다.
+8. **B탭 회절 경고를 `recommendedFNumber` 기준으로 변경**: `solveBothSharp()`가 `requiredFNumber` 대신 DoF 루프 이후 확정된 `recommendedFNumber > diffLimit`를 기준으로 회절 경고를 생성하도록 고쳤습니다.
+9. **35mm 광각 CPL/VND 주의 추가**: `evaluateSkySubject()`의 `cpl_sky` 안내, Tab A `fits` 현장 팁, `solveMyVnd()`의 `wideAngleCaution`(초과 또는 VND 최대 0.5스톱 이내 구간에서 `lens.focal_mm[0]`mm 광각 CPL 하늘 얼룩·X자 얼룩 주의)을 추가했습니다.
+10. **숫자 입력칸 포커스·중간 입력 유지**: `app.js`에 `typingInputEl` 가드와 `syncInputValue()`, 7개 숫자 입력칸(`b-subject-input`, `b-bg-input`, `b-coc-input`, `d-exp-ev`, `d-dof-dist`, `d-dof-coc`, `d-fov-dist`)의 `blur` 정리 핸들러를 추가해 입력 중 `"1."` 같은 중간 텍스트가 덮어써지지 않도록 수정했습니다.
+11. **PNG 아이콘 연결 및 SW 캐시 갱신**: `index.html`에 `apple-touch-icon.png`(180×180) 및 `icon-192.png`를 연결하고, `manifest.webmanifest`에 `icon-192.png`·`icon-512.png`를 선언했으며, `sw.js`를 `my-camtool-v4`로 올려 PNG 3종을 프리캐시 목록에 추가했습니다.
+- **테스트 보강 (`tests.js`)**: `switchToStd.dialStops`·`stopDownDialStops` 및 화면 문자열 왕복 검증, 헤더/sticky CSS 정합성 및 `stickyText` 길이 검증, S-Log3 `in_range` `status-ok` 검증, 동적 60MP/ND64/24mm 치환 테스트, 모드별 셔터 목록, `recommendedFNumber` 회절 경계, 숫자 입력칸 포커스 가드, PNG 헤더/크기 검증을 추가했습니다.
+- **Tests**: 231 passed / 0 failed (`node tests.js`)

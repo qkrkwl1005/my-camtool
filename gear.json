@@ -33,6 +33,20 @@
     "ois": false,
     "src": "https://tamron.com/global/consumer/lenses/a078/spec.html"
   },
+  "filter": {
+    "name": "H&Y HD NOVA 가변 ND3-32 + CPL 슬림 (67mm)",
+    "size_mm": 67,
+    "vnd_factor": [3, 32],
+    "combined_with_cpl": true,
+    "cpl_stops": {
+      "min": 1.0,
+      "max": 1.5,
+      "default": 1.25,
+      "verified": false,
+      "note": "CPL 추가 감광량은 제조사 미확인 — 약 1~1.5스톱(확인 필요)으로 계산"
+    },
+    "lighting": "자연광만 (조명·반사판 없음)"
+  },
   "defaults": {
     "coc_mm": 0.03,
     "coc_note": "Standard full-frame circle of confusion; user can change it"

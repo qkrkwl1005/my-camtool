@@ -358,6 +358,755 @@ assert(indexHtml.indexOf('id="d-exp-profile"') !== -1 && indexHtml.indexOf('id="
 assert(styleCss.indexOf('@media (max-width: 440px)') !== -1, 'style.css includes narrow-phone responsive media query');
 assert(appJs.indexOf("view: 'home'") !== -1 && appJs.indexOf('VALID_VIEWS') !== -1, 'app.js always starts on home and validates view IDs');
 
+// 17. Round 3 — Owner gear filter spec (MY_GEAR.md)
+assert(
+  gearJson.filter &&
+  gearJson.filter.vnd_factor[0] === 3 &&
+  gearJson.filter.vnd_factor[1] === 32 &&
+  gearJson.filter.cpl_stops.min === 1.0 &&
+  gearJson.filter.cpl_stops.max === 1.5 &&
+  gearJson.filter.cpl_stops.verified === false,
+  'gear.json includes H&Y ND3-32 + CPL (1~1.5 stops unverified) filter spec'
+);
+
+// 18. Round 3 — H&Y VND ND3-32 + CPL solver across all 4 regimes
+// 18a. Dark scene ('none')
+var vndNone = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 1, profile: 'std' }, gearJson).myVnd;
+assert(vndNone.status === 'none' && vndNone.dialStops === 0, 'VND solver dark scene EV1 status is none with dialStops 0');
+
+// 18b. Below min ('below_min'): EV8 S-Log3 24p f/2.8 -> needs ~2.39 stops < VND min + CPL (~2.83 stops)
+var vndBelow = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 8, profile: 'slog3' }, gearJson).myVnd;
+assert(vndBelow.status === 'below_min', 'VND solver EV8 S-Log3 24p f/2.8 is below_min');
+assertClose(vndBelow.dialStops, Math.log(3) / Math.LN2, 0.001, 'VND below_min dialStops equals log2(3) ≈ 1.585');
+assert(vndBelow.compensatedIsoSnapped === 1000, 'VND below_min compensates over-filtering to ISO 1000', 'got ' + vndBelow.compensatedIsoSnapped);
+assertClose(
+  Calc.ev100(2.8, 1 / 50, vndBelow.compensatedIsoSnapped, vndBelow.effectiveFilterStops),
+  8.0,
+  0.2,
+  'VND below_min EV100 round-trip at ISO 1000 stays within 0.2 stops of EV8'
+);
+assertClose(vndBelow.noFilterAperture, 6.4, 0.02, 'VND below_min noFilterAperture ≈ 6.4');
+assert(vndBelow.noFilterApertureSnapped === 7.1, 'VND below_min noFilterApertureSnapped ceils to f/7.1', 'got ' + vndBelow.noFilterApertureSnapped);
+
+// 18c. In range ('in_range'): EV10 S-Log3 24p f/2.8 -> needs ~4.385 stops
+var vndIn = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 10, profile: 'slog3' }, gearJson).myVnd;
+assert(vndIn.status === 'in_range', 'VND solver EV10 S-Log3 24p f/2.8 is in_range');
+assertClose(vndIn.dialStops, 3.135, 0.01, 'VND in_range dialStops ≈ 3.135');
+assertClose(vndIn.dialRange.min, 2.885, 0.01, 'VND in_range dialRange.min ≈ 2.885');
+assertClose(vndIn.dialRange.max, 3.385, 0.01, 'VND in_range dialRange.max ≈ 3.385');
+assert(vndIn.compensatedIsoSnapped === 800, 'VND in_range keeps S-Log3 base ISO 800');
+
+// 18d. Exceeds ('exceeds'): Flagship MY_GEAR.md #2 — EV15 S-Log3 24p f/2.8
+var resExceeds = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'slog3' }, gearJson);
+var vndEx = resExceeds.myVnd;
+assert(vndEx.status === 'exceeds', 'VND solver EV15 S-Log3 24p f/2.8 exceeds H&Y VND+CPL max');
+assertClose(vndEx.shortfallStops, 3.135, 0.01, 'VND exceeds shortfall ≈ 3.135 stops');
+assert(vndEx.stopDownApertureSnapped === 9, 'VND exceeds recommends stopping down to f/9', 'got ' + vndEx.stopDownApertureSnapped);
+assert(
+  vndEx.stopDownApertureRange.minSnapped === 8 && vndEx.stopDownApertureRange.maxSnapped === 10,
+  'VND exceeds CPL uncertainty aperture range is f/8 ~ f/10',
+  'got ' + JSON.stringify(vndEx.stopDownApertureRange)
+);
+assertClose(
+  Calc.ev100(vndEx.stopDownApertureSnapped, 1 / 50, 800, vndEx.stopDownDialStops + 1.25),
+  15.0,
+  0.05,
+  'VND exceeds stop-down f/9 + dial + CPL 1.25 round-trip matches EV15 within 0.05 stops'
+);
+assert(vndEx.switchToStd && vndEx.switchToStd.savedStops === 3.0, 'S-Cinetone switch saves 3.0 stops');
+assertClose(vndEx.switchToStd.neededStops, 6.385, 0.01, 'S-Cinetone switch reduces needed stops to ≈ 6.385');
+assert(vndEx.switchToStd.fitsVnd === true, 'S-Cinetone switch fits inside H&Y VND+CPL tolerance');
+assert(
+  resExceeds.warnings.some(function (w) { return w.code === 'VND_EXCEEDS_RANGE'; }),
+  'VND exceeds emits VND_EXCEEDS_RANGE warning'
+);
+
+// 18e. CPL sensitivity & stacked ND compensated ISO
+var vndCpl10 = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'slog3', cplStops: 1.0 }, gearJson).myVnd;
+var vndCpl15 = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'slog3', cplStops: 1.5 }, gearJson).myVnd;
+assert(vndCpl10.stopDownApertureSnapped === 10, 'EV15 S-Log3 with CPL 1.0 stop recommends f/10', 'got ' + vndCpl10.stopDownApertureSnapped);
+assert(vndCpl15.stopDownApertureSnapped === 8, 'EV15 S-Log3 with CPL 1.5 stops recommends f/8', 'got ' + vndCpl15.stopDownApertureSnapped);
+assert(ndExtreme.snappedIsoWithStack === 800, 'Stacked ND at EV16.5 S-Log3 computes compensated ISO 800', 'got ' + ndExtreme.snappedIsoWithStack);
+assertClose(
+  Calc.ev100(2.8, 1 / 50, ndExtreme.snappedIsoWithStack, ndExtreme.nd.stackStops),
+  16.5,
+  0.2,
+  'Stacked ND + compensated ISO lands within 0.2 stops of EV16.5'
+);
+
+// 19. Round 3 — Sky vs Subject natural-light priority & CPL 90° (MY_GEAR.md #3 & #5)
+['video_std', 'video_slog3', 'photo_raw'].forEach(function (modeId) {
+  var skyRes = Calc.evaluateSkySubject({ stopDiff: 7.0, mode: modeId }, gearJson);
+  var sols = skyRes.solutions;
+  assert(sols[0].id === 'direction_time', modeId + ' sky solution #1 is direction_time');
+  assert(sols[1].id === 'expose_face', modeId + ' sky solution #2 is expose_face');
+  var expectedThird = modeId === 'photo_raw' ? 'bracketing' : 'slog3_dr';
+  assert(sols[2].id === expectedThird, modeId + ' sky solution #3 is ' + expectedThird);
+  var cplSol = sols.filter(function (s) { return s.id === 'cpl_sky'; })[0];
+  assert(cplSol && cplSol.detail.indexOf('90°') !== -1, modeId + ' sky includes CPL 90° solution');
+  var lastSol = sols[sols.length - 1];
+  assert(
+    lastSol.id === 'optional_reflector' && lastSol.optional === true && lastSol.title.indexOf('있으면 좋음') !== -1,
+    modeId + ' sky places optional_reflector last labeled 있으면 좋음'
+  );
+});
+
+// 20. Round 3 — Home presets balanced photo/video & portrait/travel (MY_GEAR.md #4)
+var hp = Calc.HOME_PRESETS;
+var hpPhoto = hp.filter(function (p) { return p.media === 'photo'; });
+var hpVideo = hp.filter(function (p) { return p.media === 'video'; });
+var hpValidTabs = ['tab-a', 'tab-b', 'tab-c'];
+assert(hpPhoto.length >= 2 && hpPhoto.length === hpVideo.length, 'HOME_PRESETS balances photo and video equally');
+assert(
+  hp.some(function (p) { return p.category === '인물'; }) &&
+  hp.some(function (p) { return p.category === '여행·풍경'; }),
+  'HOME_PRESETS includes both 인물 and 여행·풍경 categories'
+);
+assert(
+  hp.every(function (p) { return hpValidTabs.indexOf(p.targetTab) !== -1; }),
+  'HOME_PRESETS all target valid tabs'
+);
+
+// 21. Round 3 — Static UI & SW checks
+var swJs = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
+assert(
+  indexHtml.indexOf('id="home-preset-grid"') !== -1 &&
+  indexHtml.indexOf('id="home-preset-grid"') < indexHtml.indexOf('class="situation-list"'),
+  'index.html renders home-preset-grid before situation-list'
+);
+assert(
+  indexHtml.indexOf('<div class="chip-wrap" id="c-aperture-chips"></div>') !== -1,
+  'index.html leaves c-aperture-chips empty for dynamic gear generation'
+);
+assert(
+  appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
+  'app.js defaults to slog3 and reads GEAR.filter'
+);
+assert(swJs.indexOf("'my-camtool-v6'") !== -1, 'sw.js bumps cache version to my-camtool-v6');
+
+// 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
+var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
+var dispCloudyEx = Calc.formatTabCDisplay(resCloudyEx, gearJson);
+assert(resCloudyEx.myVnd.status === 'exceeds', 'EV13.5 S-Log3 24p f/2.8 exceeds H&Y VND+CPL max');
+assert(resCloudyEx.myVnd.switchToStd.fitsVnd === true, 'EV13.5 S-Log3 -> S-Cinetone fits inside H&Y VND+CPL');
+assertClose(resCloudyEx.myVnd.switchToStd.dialStops, 3.6353, 0.01, 'EV13.5 S-Cinetone switch dialStops ≈ 3.64 (not max)');
+assertClose(
+  Calc.ev100(2.8, 1 / 50, 100, resCloudyEx.myVnd.switchToStd.dialStops + 1.25),
+  13.5,
+  0.02,
+  'EV13.5 S-Cinetone dialStops + CPL 1.25 round-trip matches EV13.5'
+);
+assert(
+  dispCloudyEx.m2Desc.indexOf('3.6스톱') !== -1 &&
+  dispCloudyEx.m2Desc.indexOf('ND12') !== -1 &&
+  dispCloudyEx.m2Desc.indexOf('ISO 100') !== -1 &&
+  dispCloudyEx.m2Desc.indexOf('최대로') === -1,
+  'EV13.5 S-Cinetone UI displays 3.6스톱 (≈ND12) · ISO 100 instead of 최대로',
+  dispCloudyEx.m2Desc
+);
+
+var resEv14Ex = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 14, profile: 'slog3' }, gearJson);
+var dispEv14Ex = Calc.formatTabCDisplay(resEv14Ex, gearJson);
+assertClose(resEv14Ex.myVnd.switchToStd.dialStops, 4.1353, 0.01, 'EV14 S-Log3 -> S-Cinetone switch dialStops ≈ 4.14');
+assert(
+  dispEv14Ex.m2Desc.indexOf('4.1스톱') !== -1 && dispEv14Ex.m2Desc.indexOf('최대로') === -1,
+  'EV14 S-Cinetone UI displays 4.1스톱 instead of 최대로',
+  dispEv14Ex.m2Desc
+);
+
+var dispExceeds = Calc.formatTabCDisplay(resExceeds, gearJson);
+assert(
+  dispExceeds.m2Desc.indexOf('5.0스톱') !== -1,
+  'EV15 S-Cinetone UI displays 5.0스톱',
+  dispExceeds.m2Desc
+);
+assert(
+  dispExceeds.headline.indexOf('4.8스톱') !== -1 && dispExceeds.headline.indexOf('f/9') !== -1,
+  'EV15 exceeds headline displays stopDownDialStops 4.8스톱 + f/9',
+  dispExceeds.headline
+);
+assert(
+  dispExceeds.vndVal.indexOf('4.8스톱') !== -1 && dispExceeds.vndVal.indexOf('최대 직전') !== -1,
+  'EV15 exceeds vndVal displays 4.8스톱 (최대 직전)',
+  dispExceeds.vndVal
+);
+assert(
+  dispExceeds.m1Desc.indexOf('4.8스톱') !== -1 && dispExceeds.m1Desc.indexOf('f/9') !== -1,
+  'EV15 exceeds method 1 displays 4.8스톱 + f/9',
+  dispExceeds.m1Desc
+);
+var dialMatch = dispExceeds.headline.match(/약 ([0-9.]+)스톱/);
+assert(dialMatch !== null, 'Headline contains parseable stopDownDialStops value');
+if (dialMatch) {
+  assertClose(
+    Calc.ev100(9, 1 / 50, 800, parseFloat(dialMatch[1]) + 1.25),
+    15.0,
+    0.05,
+    'Displayed EV15 headline dial value (4.8) + f/9 + CPL 1.25 round-trips to EV15'
+  );
+}
+assert(
+  appJs.indexOf('Calc.formatTabCDisplay(') !== -1 && appJs.indexOf('Calc.formatTabDExpDisplay(') !== -1,
+  'app.js delegates Tab C and Tab D exposure rendering to Calc display formatters'
+);
+
+// 23. Opus 최종 검토 #2 & #4 — Header single-row CSS + compact sticky summary strings
+assert(
+  styleCss.indexOf('--header-h:') !== -1 &&
+  styleCss.indexOf('height: calc(var(--header-h) + env(safe-area-inset-top));') !== -1 &&
+  styleCss.indexOf('top: calc(var(--header-h) + env(safe-area-inset-top));') !== -1 &&
+  styleCss.indexOf('.app-header.is-tab-view .brand-sub') !== -1 &&
+  styleCss.indexOf('text-overflow: ellipsis;') !== -1 &&
+  styleCss.indexOf('flex-shrink: 0;') !== -1,
+  'style.css fixes header height to match sticky top and hides subtitle in tab view'
+);
+assert(
+  appJs.indexOf("'is-tab-view'") !== -1,
+  'app.js toggles is-tab-view class on header during setView'
+);
+
+var resInRange = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 10, profile: 'slog3' }, gearJson);
+var dispInRange = Calc.formatTabCDisplay(resInRange, gearJson);
+var resBelowMin = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 8, profile: 'slog3' }, gearJson);
+var dispBelowMin = Calc.formatTabCDisplay(resBelowMin, gearJson);
+var resTooDark = Calc.solveVideoNd({ fps: 24, fNumber: 5.6, sceneEv: 0, profile: 'std' }, gearJson);
+var dispTooDark = Calc.formatTabCDisplay(resTooDark, gearJson);
+var dispDExpOver = Calc.formatTabDExpDisplay(solvedIsoMovieOver, { mode: 'movie', fps: 24 });
+
+assert(
+  dispInRange.stickyText.indexOf('VND 3.1') !== -1 && dispInRange.stickyText.indexOf('ISO 800') !== -1 && dispInRange.stickyText.length <= 22,
+  'Tab C in_range stickyText stays compact with VND + ISO (' + dispInRange.stickyText + ')'
+);
+assert(
+  dispBelowMin.stickyText.indexOf('ISO 1000') !== -1 && dispBelowMin.stickyText.length <= 22,
+  'Tab C below_min stickyText keeps ISO visible (' + dispBelowMin.stickyText + ')'
+);
+assert(
+  dispExceeds.stickyText.indexOf('4.8') !== -1 && dispExceeds.stickyText.indexOf('f/9') !== -1 && dispExceeds.stickyText.length <= 22,
+  'Tab C exceeds stickyText stays compact with dial + aperture (' + dispExceeds.stickyText + ')'
+);
+assert(
+  dispTooDark.stickyText.indexOf('불가') === 0 && dispTooDark.stickyText.length <= 22,
+  'Tab C isoExceedsLimit stickyText leads with 불가 (' + dispTooDark.stickyText + ')'
+);
+assert(
+  dispDExpOver.stickyText.indexOf('불가') === 0 && dispDExpOver.stickyText.length <= 22,
+  'Tab D out-of-range ISO stickyText leads with 불가 (' + dispDExpOver.stickyText + ')'
+);
+
+// 24. Opus 최종 검토 #5 — Tab C status color from myVnd.status & collapsed fixed ND details
+assert(
+  !resInRange.warnings.some(function (w) { return w.level === 'error' || w.level === 'warn'; }) &&
+  resInRange.warnings.some(function (w) { return w.code === 'SLOG3_UNVERIFIED' && w.level === 'info'; }),
+  'Tab C S-Log3 in_range has no warn/error warnings (SLOG3_UNVERIFIED is info)'
+);
+assert(
+  dispInRange.statusCls === 'status-ok' && dispInRange.tagCls === 'tag-ok',
+  'Tab C S-Log3 in_range resolves to green status-ok',
+  dispInRange.statusCls
+);
+assert(dispExceeds.statusCls === 'status-warn', 'Tab C exceeds resolves to status-warn');
+var resImpVnd = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 18, profile: 'slog3' }, gearJson);
+var dispImpVnd = Calc.formatTabCDisplay(resImpVnd, gearJson);
+assert(
+  resImpVnd.myVnd.stopDownExceedsLens === true && dispImpVnd.statusCls === 'status-err',
+  'Tab C stopDownExceedsLens resolves to status-err'
+);
+assert(dispTooDark.statusCls === 'status-err', 'Tab C isoExceedsLimit resolves to status-err');
+
+var dispExt = Calc.formatTabCDisplay(ndExtreme, gearJson);
+assert(
+  ndExtreme.warnings.some(function (w) { return w.code === 'ND_OVEREXPOSED' && w.level === 'info'; }) &&
+  dispExt.fixedNdWarnings.some(function (w) { return w.code === 'ND_OVEREXPOSED'; }) &&
+  !dispExt.visibleWarnings.some(function (w) { return w.code === 'ND_OVEREXPOSED'; }),
+  'ND_OVEREXPOSED is info-level and separated into fixedNdWarnings'
+);
+assert(
+  appJs.indexOf('<details class="compact-details nd-guide-details">') !== -1 &&
+  appJs.indexOf('<details class="compact-details nd-guide-details" open') === -1,
+  'app.js collapses fixed ND reference inside closed <details>'
+);
+
+// 25. Opus 최종 검토 #6 — Dynamic camera MP, diffraction limit, VND max stops, zebra basis
+var custom60Mp = JSON.parse(JSON.stringify(gearJson));
+custom60Mp.camera.resolution_px = { w: 9504, h: 6336 };
+assert(Calc.cameraMegapixels(custom60Mp) === 60, 'cameraMegapixels dynamically computes 60MP');
+assert(Calc.diffractionLimitFNumber(custom60Mp) === 8, 'diffractionLimitFNumber dynamically computes f/8 for 60MP', 'got ' + Calc.diffractionLimitFNumber(custom60Mp));
+var dof60Mp = Calc.depthOfField(50, 9, 2, 0.03, custom60Mp);
+assert(
+  dof60Mp.warnings.some(function (w) { return w.code === 'DIFFRACTION' && w.message.indexOf('f/8') !== -1 && w.message.indexOf('60MP') !== -1; }),
+  'depthOfField dynamically uses gear diffraction limit f/8 and 60MP'
+);
+
+var customVnd64 = JSON.parse(JSON.stringify(gearJson));
+customVnd64.filter.vnd_factor = [3, 64];
+var resVnd64Ex = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 18, profile: 'slog3' }, customVnd64);
+var dispVnd64Ex = Calc.formatTabCDisplay(resVnd64Ex, customVnd64);
+var resVnd64Imp = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 20, profile: 'slog3' }, customVnd64);
+var dispVnd64Imp = Calc.formatTabCDisplay(resVnd64Imp, customVnd64);
+assert(
+  dispVnd64Ex.vndSub.indexOf('ND64(6스톱)') !== -1 &&
+  dispVnd64Imp.vndVal.indexOf('ND64') !== -1 &&
+  dispVnd64Imp.vndVal.indexOf('6스톱') !== -1 &&
+  dispVnd64Imp.vndVal.indexOf('5스톱') === -1,
+  'VND max stops label computes dynamically from filter.vnd_factor',
+  dispVnd64Ex.vndSub + ' / ' + dispVnd64Imp.vndVal
+);
+assert(
+  Calc.DR_MODES.video_slog3.zebra.indexOf('일반 기준') !== -1 && Calc.DR_MODES.video_slog3.zebra.indexOf('확인 필요') !== -1,
+  'S-Log3 zebra string documents basis and unverified caveat'
+);
+assert(
+  appJs.indexOf('(5스톱)') === -1 && appJs.indexOf('(약 33MP)') === -1,
+  'app.js has no hardcoded (5스톱) or (약 33MP) strings'
+);
+
+// 26. Opus 최종 검토 #7 — Mode-filtered D-tab shutter steps
+var mechShutters = Calc.getShutterStepsForMode('photo_mech', gearJson);
+var elecShutters = Calc.getShutterStepsForMode('photo_elec', gearJson);
+var movieShutters = Calc.getShutterStepsForMode('movie', gearJson);
+assert(
+  mechShutters[0].label === '1/4000' && mechShutters[mechShutters.length - 1].label === '30"' &&
+  !mechShutters.some(function (s) { return s.label === '1/8000'; }),
+  'Mechanical shutter steps span 1/4000 to 30" without 1/8000'
+);
+assert(
+  elecShutters[0].label === '1/8000' && elecShutters[elecShutters.length - 1].label === '30"',
+  'Electronic shutter steps span 1/8000 to 30"'
+);
+assert(
+  movieShutters[0].label === '1/8000' && movieShutters[movieShutters.length - 1].label === '1"' &&
+  !movieShutters.some(function (s) { return s.label === '30"'; }),
+  'Movie shutter steps span 1/8000 to 1" without 30"'
+);
+assert(
+  appJs.indexOf('Calc.SHUTTER_STEPS.map') === -1 && appJs.indexOf('syncDExpModeOptions') !== -1,
+  'app.js filters D-tab shutter options dynamically via syncDExpModeOptions'
+);
+
+// 27. Opus 최종 검토 #8 — Tab B diffraction check based on recommendedFNumber
+assert(
+  bsInf.diffractionWarning === false,
+  '35mm 2m-∞ (required ~10.3, recommended f/11) does not trigger diffraction at f/11 limit'
+);
+var customDiffGear = JSON.parse(JSON.stringify(gearJson));
+customDiffGear.defaults.diffraction_f_limit = 10.5;
+var bsRecCross = Calc.solveBothSharp(35, 2, Infinity, 0.03, customDiffGear);
+assert(
+  bsRecCross.requiredFNumber < 10.5 &&
+  bsRecCross.recommendedFNumber === 11 &&
+  bsRecCross.diffractionWarning === true &&
+  bsRecCross.warnings.some(function (w) { return w.code === 'DIFFRACTION' && w.message.indexOf('f/11') !== -1; }),
+  'Tab B checks diffraction against recommendedFNumber (f/11) even when requiredFNumber <= limit'
+);
+
+// 28. Opus 최종 검토 #9 — 35mm wide-angle CPL & VND caution
+var skyCplCheck = Calc.evaluateSkySubject({ stopDiff: 6.0, mode: 'video_slog3' }, gearJson);
+var cplTip = skyCplCheck.solutions.filter(function (s) { return s.id === 'cpl_sky'; })[0];
+assert(
+  cplTip && cplTip.detail.indexOf('35mm') !== -1 && cplTip.detail.indexOf('얼룩') !== -1,
+  'Tab A CPL solution warns about 35mm wide-angle sky unevenness'
+);
+assert(
+  resExceeds.myVnd.wideAngleCaution &&
+  resExceeds.myVnd.wideAngleCaution.indexOf('35mm') !== -1 &&
+  resExceeds.myVnd.wideAngleCaution.indexOf('X자') !== -1 &&
+  dispExceeds.wideAngleCaution === resExceeds.myVnd.wideAngleCaution,
+  'Tab C VND exceeds surfaces 35mm wide-angle CPL/VND X-pattern caution'
+);
+var customLens24 = JSON.parse(JSON.stringify(gearJson));
+customLens24.lens.focal_mm = [24, 70];
+var resLens24 = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'slog3' }, customLens24);
+assert(
+  resLens24.myVnd.wideAngleCaution.indexOf('24mm') !== -1,
+  'Wide-angle caution dynamically reads lens.focal_mm[0]'
+);
+
+// 29. Opus 최종 검토 #10 — Number input focus preservation
+assert(
+  appJs.indexOf('function syncInputValue(') !== -1 &&
+  appJs.indexOf('typingInputEl') !== -1 &&
+  appJs.indexOf('document.activeElement === el') !== -1 &&
+  appJs.indexOf("addEventListener('blur'") !== -1,
+  'app.js preserves active number input typing with syncInputValue and blur cleanup'
+);
+[
+  "syncInputValue($('b-subject-input')",
+  "syncInputValue($('b-bg-input')",
+  "syncInputValue($('b-coc-input')",
+  "syncInputValue($('d-exp-ev')",
+  "syncInputValue($('d-dof-dist')",
+  "syncInputValue($('d-dof-coc')",
+  "syncInputValue($('d-fov-dist')"
+].forEach(function (callStr) {
+  assert(appJs.indexOf(callStr) !== -1, 'app.js uses syncInputValue for ' + callStr);
+});
+
+// 30. Opus 최종 검토 #11 — PNG icons & manifest/SW verification
+var pngSig = '89504e470d0a1a0a';
+[
+  { file: 'apple-touch-icon.png', minSize: 180 },
+  { file: 'icon-192.png', minSize: 192 },
+  { file: 'icon-512.png', minSize: 512 }
+].forEach(function (spec) {
+  var buf = fs.readFileSync(path.join(__dirname, spec.file));
+  var sig = buf.slice(0, 8).toString('hex');
+  var ihdr = buf.slice(12, 16).toString('ascii');
+  var w = buf.readUInt32BE(16);
+  var h = buf.readUInt32BE(20);
+  assert(
+    sig === pngSig && ihdr === 'IHDR' && w === spec.minSize && h === spec.minSize,
+    spec.file + ' is a valid ' + spec.minSize + 'x' + spec.minSize + ' PNG',
+    'sig=' + sig + ' size=' + w + 'x' + h
+  );
+});
+var manifestJson = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.webmanifest'), 'utf8'));
+assert(
+  indexHtml.indexOf('<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">') !== -1 &&
+  indexHtml.indexOf('<link rel="apple-touch-icon" href="icon.svg">') === -1,
+  'index.html links apple-touch-icon to 180x180 apple-touch-icon.png'
+);
+assert(
+  manifestJson.icons.some(function (ic) { return ic.src === 'icon-192.png' && ic.type === 'image/png' && ic.sizes === '192x192'; }) &&
+  manifestJson.icons.some(function (ic) { return ic.src === 'icon-512.png' && ic.type === 'image/png' && ic.sizes === '512x512'; }),
+  'manifest.webmanifest declares 192x192 and 512x512 PNG icons'
+);
+assert(
+  swJs.indexOf("'./apple-touch-icon.png'") !== -1 &&
+  swJs.indexOf("'./icon-192.png'") !== -1 &&
+  swJs.indexOf("'./icon-512.png'") !== -1,
+  'sw.js precaches apple-touch-icon.png, icon-192.png, and icon-512.png'
+);
+
+// 31. Feature #2 — Offline NOAA Solar Position, Golden Hour & H&Y CPL 90° Guide
+assert(Calc.TRAVEL_CITIES.length === 16, 'TRAVEL_CITIES provides 16 offline cities');
+assert(Calc.formatCompassKorean(0) === '북' && Calc.formatCompassKorean(90) === '동' && Calc.formatCompassKorean(225) === '남서', 'formatCompassKorean maps azimuths to Korean directions');
+assert(Calc.formatMinutesHHMM(310) === '05:10' && Calc.formatMinutesHHMM(null) === '-', 'formatMinutesHHMM formats HH:MM and handles null');
+
+// Seoul Summer Solstice 2026-06-21
+var seoulSummer = Calc.solarEventsForDate({ lat: 37.5665, lon: 126.9780, year: 2026, month: 6, day: 21, tzOffsetMin: 540 });
+assertClose(seoulSummer.sunriseMin, 309, 4, 'Seoul summer solstice sunrise ≈ 05:09');
+assertClose(seoulSummer.sunsetMin, 1195, 4, 'Seoul summer solstice sunset ≈ 19:55');
+assertClose(seoulSummer.noonElevationDeg, 75.8, 0.6, 'Seoul summer solstice noon elevation ≈ 75.8°');
+var seoulSummerNoon = Calc.solarPosition({ lat: 37.5665, lon: 126.9780, year: 2026, month: 6, day: 21, minutesLocal: seoulSummer.solarNoonMin, tzOffsetMin: 540 });
+assertClose(seoulSummerNoon.azimuthDeg, 180, 2, 'Seoul solar noon azimuth ≈ 180° (Due South)');
+
+// Seoul Winter Solstice 2026-12-21
+var seoulWinter = Calc.solarEventsForDate({ lat: 37.5665, lon: 126.9780, year: 2026, month: 12, day: 21, tzOffsetMin: 540 });
+assertClose(seoulWinter.sunriseMin, 463, 4, 'Seoul winter solstice sunrise ≈ 07:43');
+assertClose(seoulWinter.sunsetMin, 1037, 4, 'Seoul winter solstice sunset ≈ 17:17');
+assert(seoulWinter.dayLengthMin > 540 && seoulWinter.dayLengthMin < 600, 'Seoul winter solstice day length < 10h');
+
+// Equinox 2026-03-20 East/West sunrise/sunset
+var seoulEquinox = Calc.solarEventsForDate({ lat: 37.5665, lon: 126.9780, year: 2026, month: 3, day: 20, tzOffsetMin: 540 });
+assertClose(seoulEquinox.sunriseAzDeg, 90, 3, 'Equinox sunrise azimuth ≈ 90° (East)');
+assertClose(seoulEquinox.sunsetAzDeg, 270, 3, 'Equinox sunset azimuth ≈ 270° (West)');
+
+// Southern Hemisphere Sydney equinox noon points Due North (~0° / ~360°)
+var sydneyEvents = Calc.solarEventsForDate({ lat: -33.8688, lon: 151.2093, year: 2026, month: 3, day: 20, tzOffsetMin: 600 });
+var sydneyNoon = Calc.solarPosition({ lat: -33.8688, lon: 151.2093, year: 2026, month: 3, day: 20, minutesLocal: sydneyEvents.solarNoonMin, tzOffsetMin: 600 });
+assert(Math.min(sydneyNoon.azimuthDeg, 360 - sydneyNoon.azimuthDeg) <= 3, 'Sydney solar noon azimuth points Due North (~0°)', 'got ' + sydneyNoon.azimuthDeg);
+
+// CPL ±90° & natural light direction evaluator
+var seoulAfternoon = Calc.evaluateSunAndCpl({ lat: 37.5665, lon: 126.9780, year: 2026, month: 6, day: 21, minutesLocal: 16 * 60 + 30, tzOffsetMin: 540 }, gearJson);
+assert(seoulAfternoon.cplActive === true, 'Afternoon sun activates CPL sky guide');
+assertClose(seoulAfternoon.cplAz1, (seoulAfternoon.sunAzDeg + 90) % 360, 1e-6, 'CPL direction #1 is sunAz + 90°');
+assertClose(seoulAfternoon.cplAz2, (seoulAfternoon.sunAzDeg + 270) % 360, 1e-6, 'CPL direction #2 is sunAz + 270°');
+assertClose(seoulAfternoon.frontlightAz, (seoulAfternoon.sunAzDeg + 180) % 360, 1e-6, 'Frontlight direction is sunAz + 180°');
+assert(seoulAfternoon.wideAngleNote.indexOf('35mm') !== -1, 'Sun wide-angle caution mentions 35mm');
+assert(seoulAfternoon.stickyText.length <= 22, 'Sun stickyText fits compact 22-char limit (' + seoulAfternoon.stickyText + ')');
+
+// Golden hour, blue hour, night phases
+var seoulGolden = Calc.evaluateSunAndCpl({ lat: 37.5665, lon: 126.9780, year: 2026, month: 6, day: 21, minutesLocal: 19 * 60 + 35, tzOffsetMin: 540 }, gearJson);
+assert(seoulGolden.phase === 'golden_hour' && seoulGolden.statusCls === 'status-ok', '19:35 on 2026-06-21 is golden_hour (status-ok)', seoulGolden.phase);
+var seoulBlue = Calc.evaluateSunAndCpl({ lat: 37.5665, lon: 126.9780, year: 2026, month: 6, day: 21, minutesLocal: 20 * 60 + 10, tzOffsetMin: 540 }, gearJson);
+assert(seoulBlue.phase === 'blue_hour' && seoulBlue.cplActive === false, '20:10 on 2026-06-21 is blue_hour (cplActive false)', seoulBlue.phase);
+var seoulNight = Calc.evaluateSunAndCpl({ lat: 37.5665, lon: 126.9780, year: 2026, month: 6, day: 21, minutesLocal: 23 * 60, tzOffsetMin: 540 }, gearJson);
+assert(seoulNight.phase === 'night' && seoulNight.cplActive === false && seoulNight.stickyText.length <= 22, '23:00 is night with compact stickyText');
+
+// Heading classifier
+var testSunAz = seoulAfternoon.sunAzDeg;
+assert(Calc.classifyFacingRelativeToSun((testSunAz + 90) % 360, testSunAz, 30).kind === 'cpl_optimal', 'Heading at sunAz+90° classifies as cpl_optimal');
+assert(Calc.classifyFacingRelativeToSun(testSunAz, testSunAz, 30).kind === 'backlight', 'Heading at sunAz classifies as backlight');
+assert(Calc.classifyFacingRelativeToSun((testSunAz + 180) % 360, testSunAz, 30).kind === 'frontlight', 'Heading at sunAz+180° classifies as frontlight');
+assert(Calc.classifyFacingRelativeToSun(90, testSunAz, -5).kind === 'night', 'Heading below horizon classifies as night');
+
+// Dynamic gear focal & UI wiring checks
+var sunLens24 = Calc.evaluateSunAndCpl({ lat: 37.5665, lon: 126.9780, year: 2026, month: 6, day: 21, minutesLocal: 16 * 60, tzOffsetMin: 540 }, customLens24);
+assert(sunLens24.wideAngleNote.indexOf('24mm') !== -1, 'Sun wideAngleNote dynamically reads lens.focal_mm[0]');
+assert(
+  indexHtml.indexOf('id="a-subtab-bar"') !== -1 &&
+  indexHtml.indexOf('id="a-sub-sun"') !== -1 &&
+  indexHtml.indexOf('id="a-sun-compass-btn"') !== -1 &&
+  indexHtml.indexOf('data-sub="sun"') !== -1,
+  'index.html wires Tab A sun subtab and Home shortcut'
+);
+assert(
+  appJs.indexOf('Calc.evaluateSunAndCpl(') !== -1 &&
+  appJs.indexOf('stopCompass()') !== -1 &&
+  appJs.indexOf("syncInputValue($('a-sun-lat')") !== -1 &&
+  appJs.indexOf("syncInputValue($('a-sun-lon')") !== -1 &&
+  appJs.indexOf("syncInputValue($('a-sun-tz')") !== -1,
+  'app.js wires evaluateSunAndCpl, compass cleanup, and syncInputValue on sun coordinate inputs'
+);
+
+// 32. Feature #3 — Offline JPEG EXIF Parser, Pixel Analyzer & Photo+Video Coach
+assert(Calc.CREATIVE_LOOKS.length === 10, 'CREATIVE_LOOKS provides all 10 official Sony a7C II presets');
+assert(
+  Calc.CREATIVE_LOOK_LIMITS.contrast[0] === -9 && Calc.CREATIVE_LOOK_LIMITS.contrast[1] === 9 &&
+  Calc.CREATIVE_LOOK_LIMITS.fade[0] === 0 && Calc.CREATIVE_LOOK_LIMITS.fade[1] === 9 &&
+  Calc.CREATIVE_LOOK_LIMITS.clarity[0] === 0 && Calc.CREATIVE_LOOK_LIMITS.clarity[1] === 9 &&
+  Calc.CREATIVE_LOOK_LIMITS.sharpnessRange[0] === 1 && Calc.CREATIVE_LOOK_LIMITS.sharpnessRange[1] === 5,
+  'CREATIVE_LOOK_LIMITS matches official Sony a7C II bounds (Fade/Clarity >= 0)'
+);
+
+function buildSyntheticJpegExif(cfg) {
+  var le = cfg.le !== false;
+  var buf = new Uint8Array(1024);
+  var dv = new DataView(buf.buffer);
+  buf[0] = 0xFF; buf[1] = 0xD8; // SOI
+  buf[2] = 0xFF; buf[3] = 0xE1; // APP1
+  // 'Exif\0\0'
+  buf[6] = 0x45; buf[7] = 0x78; buf[8] = 0x69; buf[9] = 0x66; buf[10] = 0x00; buf[11] = 0x00;
+
+  var tiffStart = 12;
+  dv.setUint16(tiffStart, le ? 0x4949 : 0x4D4D, false);
+  dv.setUint16(tiffStart + 2, 42, le);
+  dv.setUint32(tiffStart + 4, 8, le);
+
+  var ifd0Entries = [
+    { tag: 0x010F, type: 2, str: cfg.make || 'SONY' },
+    { tag: 0x0110, type: 2, str: cfg.model || 'ILCE-7CM2' },
+    { tag: 0x8769, type: 4, val: 0 }
+  ];
+  var exifEntries = [];
+  if (cfg.shutter) exifEntries.push({ tag: 0x829A, type: 5, num: cfg.shutter[0], den: cfg.shutter[1] });
+  if (cfg.fNumber) exifEntries.push({ tag: 0x829D, type: 5, num: cfg.fNumber[0], den: cfg.fNumber[1] });
+  if (cfg.iso) exifEntries.push({ tag: 0x8827, type: 3, val: cfg.iso > 65535 ? 65535 : cfg.iso });
+  if (cfg.rei) exifEntries.push({ tag: 0x8832, type: 4, val: cfg.rei });
+  if (cfg.bias) exifEntries.push({ tag: 0x9204, type: 10, num: cfg.bias[0], den: cfg.bias[1] });
+  if (typeof cfg.metering === 'number') exifEntries.push({ tag: 0x9207, type: 3, val: cfg.metering });
+  if (cfg.focal) exifEntries.push({ tag: 0x920A, type: 5, num: cfg.focal[0], den: cfg.focal[1] });
+  if (typeof cfg.wb === 'number') exifEntries.push({ tag: 3, type: 3, tagOverride: 0xA403, val: cfg.wb });
+
+  var ifd0Rel = 8;
+  var ifd0Size = 2 + ifd0Entries.length * 12 + 4;
+  var heap = ifd0Rel + ifd0Size;
+
+  function writeEntries(ifdRel, list) {
+    var base = tiffStart + ifdRel;
+    dv.setUint16(base, list.length, le);
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      var ep = base + 2 + i * 12;
+      dv.setUint16(ep, e.tagOverride || e.tag, le);
+      dv.setUint16(ep + 2, e.type, le);
+      if (e.type === 2) {
+        var bytes = [];
+        for (var k = 0; k < e.str.length; k++) bytes.push(e.str.charCodeAt(k));
+        bytes.push(0);
+        dv.setUint32(ep + 4, bytes.length, le);
+        if (bytes.length <= 4) {
+          for (var b1 = 0; b1 < bytes.length; b1++) buf[ep + 8 + b1] = bytes[b1];
+        } else {
+          dv.setUint32(ep + 8, heap, le);
+          for (var b2 = 0; b2 < bytes.length; b2++) buf[tiffStart + heap + b2] = bytes[b2];
+          heap += bytes.length;
+        }
+      } else if (e.type === 3) {
+        dv.setUint32(ep + 4, 1, le);
+        dv.setUint16(ep + 8, e.val, le);
+      } else if (e.type === 4) {
+        dv.setUint32(ep + 4, 1, le);
+        dv.setUint32(ep + 8, e.val, le);
+      } else if (e.type === 5) {
+        dv.setUint32(ep + 4, 1, le);
+        dv.setUint32(ep + 8, heap, le);
+        dv.setUint32(tiffStart + heap, e.num, le);
+        dv.setUint32(tiffStart + heap + 4, e.den, le);
+        heap += 8;
+      } else if (e.type === 10) {
+        dv.setUint32(ep + 4, 1, le);
+        dv.setUint32(ep + 8, heap, le);
+        dv.setInt32(tiffStart + heap, e.num, le);
+        dv.setInt32(tiffStart + heap + 4, e.den, le);
+        heap += 8;
+      }
+    }
+    dv.setUint32(base + 2 + list.length * 12, 0, le);
+  }
+
+  // Pre-calculate ifd0 heap end so we know exifIfdRel
+  var ifd0Heap = heap;
+  for (var ii = 0; ii < ifd0Entries.length; ii++) {
+    if (ifd0Entries[ii].type === 2 && ifd0Entries[ii].str.length + 1 > 4) {
+      ifd0Heap += ifd0Entries[ii].str.length + 1;
+    }
+  }
+  ifd0Entries[2].val = ifd0Heap;
+  writeEntries(ifd0Rel, ifd0Entries);
+
+  var exifIfdRel = heap;
+  heap = exifIfdRel + 2 + exifEntries.length * 12 + 4;
+  writeEntries(exifIfdRel, exifEntries);
+
+  var segLen = 2 + 6 + heap;
+  dv.setUint16(4, segLen, false);
+  var end = tiffStart + heap;
+  buf[end] = 0xFF; buf[end + 1] = 0xD9; // EOI
+  return buf.slice(0, end + 2);
+}
+
+var sonyExifBuf = buildSyntheticJpegExif({
+  le: true,
+  make: 'SONY',
+  model: 'ILCE-7CM2',
+  shutter: [1, 1000],
+  fNumber: [28, 10],
+  iso: 800,
+  bias: [-7, 10],
+  metering: 5,
+  focal: [85, 1],
+  wb: 0
+});
+var parsedSonyExif = Calc.parseJpegExif(sonyExifBuf);
+assert(parsedSonyExif.found === true && parsedSonyExif.model === 'ILCE-7CM2', 'parseJpegExif parses Sony ILCE-7CM2 little-endian EXIF');
+assertClose(parsedSonyExif.fNumber, 2.8, 0.01, 'parseJpegExif reads f/2.8');
+assertClose(parsedSonyExif.shutterSec, 1 / 1000, 1e-6, 'parseJpegExif reads 1/1000s');
+assert(parsedSonyExif.iso === 800 && parsedSonyExif.focalMm === 85, 'parseJpegExif reads ISO 800 and 85mm');
+assertClose(parsedSonyExif.exposureBias, -0.7, 0.01, 'parseJpegExif reads signed -0.7 EV bias');
+assert(parsedSonyExif.meteringLabel === '멀티' && parsedSonyExif.whiteBalanceLabel === '자동 WB', 'parseJpegExif maps metering & WB labels');
+
+var bigEndianHighIsoBuf = buildSyntheticJpegExif({
+  le: false,
+  fNumber: [56, 10],
+  shutter: [1, 50],
+  iso: 65535,
+  rei: 102400,
+  focal: [35, 1],
+  metering: 3,
+  wb: 1
+});
+var parsedMmExif = Calc.parseJpegExif(bigEndianHighIsoBuf);
+assert(parsedMmExif.found === true && parsedMmExif.iso === 102400 && parsedMmExif.meteringLabel === '스팟', 'parseJpegExif handles MM big-endian and REI ISO 102400');
+assert(Calc.parseJpegExif(new Uint8Array([1, 2, 3, 4])).reason === 'NOT_JPEG', 'parseJpegExif rejects non-JPEG bytes');
+assert(Calc.parseJpegExif(new Uint8Array([0xFF, 0xD8, 0xFF, 0xD9])).reason === 'NO_EXIF', 'parseJpegExif handles EXIF-less JPEG safely');
+
+// Pixel analyzer tests
+function makeSyntheticRgba(w, h, fn) {
+  var arr = new Uint8ClampedArray(w * h * 4);
+  for (var r = 0; r < h; r++) {
+    for (var c = 0; c < w; c++) {
+      var rgb = fn(r, c, w, h);
+      var i = (r * w + c) * 4;
+      arr[i] = rgb[0];
+      arr[i + 1] = rgb[1];
+      arr[i + 2] = rgb[2];
+      arr[i + 3] = 255;
+    }
+  }
+  return arr;
+}
+
+var pxBacklit = Calc.analyzePhotoPixels(makeSyntheticRgba(40, 40, function (r) {
+  return r < 16 ? [255, 255, 255] : [24, 24, 24];
+}), 40, 40);
+assert(pxBacklit.valid === true && pxBacklit.isBacklit === true, 'analyzePhotoPixels detects top-sky backlight');
+assert(pxBacklit.highlightClipPct >= 38 && pxBacklit.estimatedStopDiff >= 5.5, 'analyzePhotoPixels measures blown highlight% and >= 5.5 stop diff');
+
+var pxOvercastCool = Calc.analyzePhotoPixels(makeSyntheticRgba(40, 40, function () {
+  return [118, 132, 156];
+}), 40, 40);
+assert(pxOvercastCool.contrastSpread < 115 && pxOvercastCool.warmth < -0.04, 'analyzePhotoPixels detects flat contrast and cool cast');
+
+var pxGreenShade = Calc.analyzePhotoPixels(makeSyntheticRgba(40, 40, function () {
+  return [105, 138, 108];
+}), 40, 40);
+assert(pxGreenShade.tint > 0.04, 'analyzePhotoPixels detects greenish shade tint');
+
+var pxBalanced = Calc.analyzePhotoPixels(makeSyntheticRgba(40, 40, function (r, c, w, h) {
+  var v = Math.round(45 + (r / (h - 1)) * 165);
+  return [v, v, v];
+}), 40, 40);
+assert(pxBalanced.highlightClipPct === 0 && pxBalanced.shadowCrushPct === 0, 'analyzePhotoPixels marks balanced gradient clean');
+
+// Combined Photo + Video coach tests
+var coachBacklit = Calc.analyzePhotoAndRecommend({
+  pixels: pxBacklit,
+  exif: { fNumber: 2.8, shutterSec: 1 / 500, iso: 100, focalMm: 35 },
+  mountedFilterStops: 0,
+  goal: 'portrait',
+  baseLook: 'FL',
+  videoProfile: 'slog3',
+  videoFps: 24
+}, gearJson);
+assert(coachBacklit.valid && coachBacklit.measuredSceneEv > 12, 'Coach computes sunny EV from EXIF + blown pixel error');
+assert(coachBacklit.issues.some(function (i) { return i.code === 'HIGHLIGHT_CLIP'; }), 'Coach flags HIGHLIGHT_CLIP');
+assert(coachBacklit.creativeLook.adjustments.highlights <= -5 && coachBacklit.creativeLook.adjustments.shadows >= 4, 'Coach lowers Highlights and lifts Shadows for blown backlight');
+assert(coachBacklit.creativeLook.adjustments.clarity === 0, 'Coach keeps Clarity 0 for portrait goal');
+assert(coachBacklit.photoRec.shutter.sec < 1 / 500, 'Coach speeds up photo shutter to protect blown highlights');
+assert(coachBacklit.videoRec.available === true && coachBacklit.videoRec.display.headline.indexOf('f/') !== -1, 'Coach generates matching 24p S-Log3 H&Y VND video recommendation');
+assert(coachBacklit.stickyText.length <= 22, 'Coach stickyText stays compact (' + coachBacklit.stickyText + ')');
+
+var coachDiffHighIso = Calc.analyzePhotoAndRecommend({
+  pixels: pxBalanced,
+  exif: { fNumber: 16, shutterSec: 1 / 2000, iso: 25600, focalMm: 50 },
+  mountedFilterStops: 0,
+  goal: 'auto',
+  baseLook: 'ST'
+}, gearJson);
+assert(
+  coachDiffHighIso.issues.some(function (i) { return i.code === 'DIFFRACTION'; }) &&
+  coachDiffHighIso.issues.some(function (i) { return i.code === 'HIGH_ISO'; }),
+  'Coach flags DIFFRACTION and HIGH_ISO on f/16 ISO 25600 photo'
+);
+assert(coachDiffHighIso.photoRec.fNumber <= 8 && coachDiffHighIso.photoRec.iso < 25600, 'Coach opens aperture to <= f/8 and drops ISO');
+
+var coachWithVnd = Calc.analyzePhotoAndRecommend({
+  pixels: pxBalanced,
+  exif: { fNumber: 2.8, shutterSec: 1 / 125, iso: 100, focalMm: 35 },
+  mountedFilterStops: 2.8,
+  goal: 'auto',
+  baseLook: 'FL'
+}, gearJson);
+var coachNoVnd = Calc.analyzePhotoAndRecommend({
+  pixels: pxBalanced,
+  exif: { fNumber: 2.8, shutterSec: 1 / 125, iso: 100, focalMm: 35 },
+  mountedFilterStops: 0,
+  goal: 'auto',
+  baseLook: 'FL'
+}, gearJson);
+assertClose(coachWithVnd.measuredSceneEv - coachNoVnd.measuredSceneEv, 2.8, 0.15, 'Coach adds mountedFilterStops to measuredSceneEv');
+
+var coachBwOvercast = Calc.analyzePhotoAndRecommend({
+  pixels: pxOvercastCool,
+  exif: null,
+  goal: 'landscape',
+  baseLook: 'BW'
+}, gearJson);
+assert(
+  coachBwOvercast.hasExifExposure === false &&
+  coachBwOvercast.videoRec.available === false &&
+  coachBwOvercast.creativeLook.adjustments.saturation === null &&
+  coachBwOvercast.creativeLook.adjustments.clarity > 0 &&
+  coachBwOvercast.creativeLook.adjustments.fade >= 0 &&
+  coachBwOvercast.stickyText.length <= 22,
+  'Coach handles EXIF-less BW landscape safely within Creative Look limits (' + coachBwOvercast.stickyText + ')'
+);
+
+assert(
+  indexHtml.indexOf('id="a-sub-coach"') !== -1 &&
+  indexHtml.indexOf('id="a-coach-file"') !== -1 &&
+  indexHtml.indexOf('data-sub="coach"') !== -1,
+  'index.html wires Photo Coach subtab and Home card'
+);
+assert(
+  appJs.indexOf('Calc.parseJpegExif(') !== -1 &&
+  appJs.indexOf('Calc.analyzePhotoPixels(') !== -1 &&
+  appJs.indexOf('Calc.analyzePhotoAndRecommend(') !== -1,
+  'app.js wires EXIF parsing, pixel analysis, and dual Photo+Video coach'
+);
+
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
 if (failed > 0) {
   process.exit(1);
