@@ -54,6 +54,18 @@
     <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <path d="M6 9l6 6 6-6"/>
     </symbol>
+    <symbol id="i-contrast" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8.5"/>
+      <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
+    </symbol>
+    <symbol id="i-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M9.6 9.3a2.6 2.6 0 0 1 4.9.9c0 1.7-2.5 2.2-2.5 3.6"/>
+      <circle cx="12" cy="17.2" r="0.7" fill="currentColor"/>
+    </symbol>
   </svg>
 
   <!-- Minimal Frosted Top Header -->
@@ -63,9 +75,14 @@
       <span class="brand-title">카메라 도우미</span>
       <span class="brand-sub">a7C II · 35-100</span>
     </button>
-    <button type="button" class="icon-btn" id="btn-reset-tab" aria-label="기본값으로 초기화" title="기본값으로 초기화">
-      <svg aria-hidden="true"><use href="#i-reset"/></svg>
-    </button>
+    <div class="header-actions">
+      <button type="button" class="icon-btn" id="btn-outdoor-mode" aria-label="야외 고대비 모드" aria-pressed="false" title="야외 직사광선 고대비">
+        <svg aria-hidden="true"><use href="#i-contrast"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="btn-reset-tab" aria-label="기본값으로 초기화" title="기본값으로 초기화">
+        <svg aria-hidden="true"><use href="#i-reset"/></svg>
+      </button>
+    </div>
   </header>
 
   <main class="main-wrap" id="main-wrap">
@@ -74,6 +91,21 @@
     <!-- TAB 1: 세팅 (영상 24p · 둘다 선명 · 역광 · 빠른 상황)         -->
     <!-- ========================================================= -->
     <section class="view" id="view-setup" aria-label="촬영 세팅 추천">
+      <aside class="onboard-card" id="onboard-card" aria-label="3초 사용법">
+        <div class="onboard-head">
+          <span class="onboard-title">3초 사용법</span>
+          <button type="button" class="icon-btn onboard-close" id="btn-onboard-close" aria-label="안내 닫기">
+            <svg aria-hidden="true"><use href="#i-close"/></svg>
+          </button>
+        </div>
+        <div class="onboard-steps">
+          <div class="onboard-step"><span class="onboard-num">1</span><span><strong>세팅</strong> — 빛·상황만 고르면 다이얼 값 바로 계산</span></div>
+          <div class="onboard-step"><span class="onboard-num">2</span><span><strong>사진 코치</strong> — .ARW · .HEIC · .JPG 올리면 최적 세팅 진단</span></div>
+          <div class="onboard-step"><span class="onboard-num">3</span><span><strong>태양 · 도구</strong> — 골든아워·CPL 나침반 · 우상단 야외 고대비</span></div>
+        </div>
+        <button type="button" class="mini-btn onboard-done" id="btn-onboard-done">확인 · 다시 안 보기</button>
+      </aside>
+
       <div class="seg-control" id="setup-mode-bar" role="group" aria-label="촬영 모드">
         <span class="seg-thumb" aria-hidden="true"></span>
         <button type="button" class="seg-btn active" data-mode="video" aria-pressed="true">영상 24p</button>
@@ -137,7 +169,8 @@
           <div class="drawer-body">
             <div class="fine-row">
               <span class="fine-label">1/3스톱 조리개</span>
-              <select id="c-aperture" class="clean-select" aria-label="1/3스톱 조리개"></select>
+              <select id="c-aperture" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+              <button type="button" class="picker-trigger" data-picker-for="c-aperture" data-picker-title="1/3스톱 조리개" data-picker-layout="grid"><span class="picker-val">f/2.8</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
             </div>
             <div class="fine-row">
               <span class="fine-label">밝기 미세 조절</span>
@@ -299,7 +332,7 @@
     <!-- TAB 2: 사진 코치 (ARW · JPG 1탭 분석 — 한 화면 완결)         -->
     <!-- ========================================================= -->
     <section class="view" id="view-coach" aria-label="사진 분석 코치" hidden>
-      <input type="file" id="a-coach-file" accept=".arw,.ARW,image/jpeg,image/png,image/webp,image/*" hidden>
+      <input type="file" id="a-coach-file" accept=".arw,.ARW,.heic,.HEIC,.heif,.HEIF,image/heic,image/heif,image/jpeg,image/png,image/webp,image/*" hidden>
 
       <!-- Empty State -->
       <div class="coach-empty" id="coach-empty">
@@ -307,10 +340,10 @@
           <svg><use href="#i-photo"/></svg>
         </div>
         <h2 class="empty-title">사진을 올리면 바로<br>최적 세팅을 알려드려요</h2>
-        <p class="empty-sub">소니 a7C II RAW(.ARW) · JPG 모두<br>인터넷 없이 기기 안에서 바로 분석합니다.</p>
+        <p class="empty-sub">소니 RAW(.ARW) · 아이폰 HEIC · JPG 모두<br>인터넷 없이 기기 안에서 바로 분석합니다.</p>
         <button type="button" class="primary-cta" id="a-coach-pick-btn">
           <svg aria-hidden="true"><use href="#i-upload"/></svg>
-          <span>사진 선택 (ARW · JPG)</span>
+          <span>사진 선택 (ARW · HEIC · JPG)</span>
         </button>
         <p class="inline-error" id="coach-empty-error" hidden></p>
       </div>
@@ -319,6 +352,9 @@
       <div class="coach-loaded" id="coach-loaded" hidden>
         <div class="photo-strip">
           <img id="a-coach-preview" class="photo-thumb" alt="분석한 사진 미리보기">
+          <div class="photo-thumb-fallback" id="coach-thumb-fallback" hidden aria-hidden="true">
+            <svg><use href="#i-photo"/></svg>
+          </div>
           <div class="photo-meta">
             <div class="photo-name-row">
               <span class="fmt-pill" id="coach-fmt-pill">JPG</span>
@@ -376,7 +412,8 @@
           <div class="drawer-body">
             <div class="fine-row">
               <span class="fine-label">크리에이티브 룩</span>
-              <select id="a-coach-look-select" class="clean-select" aria-label="크리에이티브 룩 선택"></select>
+              <select id="a-coach-look-select" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+              <button type="button" class="picker-trigger" data-picker-for="a-coach-look-select" data-picker-title="크리에이티브 룩" data-picker-layout="list"><span class="picker-val">FL (필름)</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
             </div>
             <div class="fine-row">
               <span class="fine-label">영상 추천 색감</span>
@@ -397,15 +434,18 @@
               <div class="manual-title">EXIF 없는 사진용 수동 노출</div>
               <div class="fine-row">
                 <span class="fine-label">조리개</span>
-                <select id="a-coach-manual-ap" class="clean-select" aria-label="수동 조리개"></select>
+                <select id="a-coach-manual-ap" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+                <button type="button" class="picker-trigger" data-picker-for="a-coach-manual-ap" data-picker-title="수동 조리개" data-picker-layout="grid"><span class="picker-val">f/2.8</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
               </div>
               <div class="fine-row">
                 <span class="fine-label">셔터 속도</span>
-                <select id="a-coach-manual-shutter" class="clean-select" aria-label="수동 셔터 속도"></select>
+                <select id="a-coach-manual-shutter" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+                <button type="button" class="picker-trigger" data-picker-for="a-coach-manual-shutter" data-picker-title="수동 셔터 속도" data-picker-layout="grid"><span class="picker-val">1/500초</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
               </div>
               <div class="fine-row">
                 <span class="fine-label">ISO</span>
-                <select id="a-coach-manual-iso" class="clean-select" aria-label="수동 ISO"></select>
+                <select id="a-coach-manual-iso" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+                <button type="button" class="picker-trigger" data-picker-for="a-coach-manual-iso" data-picker-title="수동 ISO" data-picker-layout="grid"><span class="picker-val">ISO 100</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
               </div>
             </div>
           </div>
@@ -465,7 +505,8 @@
         <div class="drawer-body">
           <div class="fine-row">
             <span class="fine-label">전체 도시 (16곳)</span>
-            <select id="a-sun-city" class="clean-select" aria-label="도시 선택"></select>
+            <select id="a-sun-city" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+            <button type="button" class="picker-trigger" data-picker-for="a-sun-city" data-picker-title="도시 선택 (16곳)" data-picker-layout="list"><span class="picker-val">서울</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
           </div>
           <div class="fine-row">
             <span class="fine-label">날짜</span>
@@ -506,32 +547,37 @@
             <div class="mini-answer" id="d-exp-result" aria-live="polite"></div>
             <div class="fine-row">
               <span class="fine-label">촬영 모드</span>
-              <select id="d-exp-mode" class="clean-select" aria-label="촬영 모드">
+              <select id="d-exp-mode" class="sr-select" aria-hidden="true" tabindex="-1">
                 <option value="photo_mech">사진 (기계셔터)</option>
                 <option value="photo_elec">사진 (전자셔터)</option>
                 <option value="movie">영상</option>
               </select>
+              <button type="button" class="picker-trigger" data-picker-for="d-exp-mode" data-picker-title="촬영 모드" data-picker-layout="list"><span class="picker-val">사진 (기계셔터)</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
             </div>
             <div class="fine-row">
               <span class="fine-label">구할 값</span>
-              <select id="d-exp-solve" class="clean-select" aria-label="구할 값">
+              <select id="d-exp-solve" class="sr-select" aria-hidden="true" tabindex="-1">
                 <option value="ev">장면 밝기 (EV100)</option>
                 <option value="shutter">필요 셔터</option>
                 <option value="aperture">필요 조리개</option>
                 <option value="iso">필요 ISO</option>
               </select>
+              <button type="button" class="picker-trigger" data-picker-for="d-exp-solve" data-picker-title="구할 값" data-picker-layout="list"><span class="picker-val">장면 밝기 (EV100)</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
             </div>
             <div class="fine-row">
               <span class="fine-label">조리개</span>
-              <select id="d-exp-aperture" class="clean-select" aria-label="계산기 조리개"></select>
+              <select id="d-exp-aperture" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+              <button type="button" class="picker-trigger" data-picker-for="d-exp-aperture" data-picker-title="조리개" data-picker-layout="grid"><span class="picker-val">f/2.8</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
             </div>
             <div class="fine-row">
               <span class="fine-label">셔터 속도</span>
-              <select id="d-exp-shutter" class="clean-select" aria-label="계산기 셔터"></select>
+              <select id="d-exp-shutter" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+              <button type="button" class="picker-trigger" data-picker-for="d-exp-shutter" data-picker-title="셔터 속도" data-picker-layout="grid"><span class="picker-val">1/500초</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
             </div>
             <div class="fine-row">
               <span class="fine-label">ISO</span>
-              <select id="d-exp-iso" class="clean-select" aria-label="계산기 ISO"></select>
+              <select id="d-exp-iso" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+              <button type="button" class="picker-trigger" data-picker-for="d-exp-iso" data-picker-title="ISO" data-picker-layout="grid"><span class="picker-val">ISO 100</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
             </div>
             <div class="fine-row">
               <span class="fine-label">EV100</span>
@@ -544,19 +590,21 @@
             <div id="d-exp-movie-opts" hidden>
               <div class="fine-row">
                 <span class="fine-label">영상 색감</span>
-                <select id="d-exp-profile" class="clean-select" aria-label="영상 색감">
+                <select id="d-exp-profile" class="sr-select" aria-hidden="true" tabindex="-1">
                   <option value="slog3">S-Log3 (ISO 800)</option>
                   <option value="std">표준 (ISO 100)</option>
                 </select>
+                <button type="button" class="picker-trigger" data-picker-for="d-exp-profile" data-picker-title="영상 색감" data-picker-layout="list"><span class="picker-val">S-Log3 (ISO 800)</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
               </div>
               <div class="fine-row">
                 <span class="fine-label">영상 프레임</span>
-                <select id="d-exp-fps" class="clean-select" aria-label="영상 프레임">
+                <select id="d-exp-fps" class="sr-select" aria-hidden="true" tabindex="-1">
                   <option value="24">24p</option>
                   <option value="30">30p</option>
                   <option value="60">60p</option>
                   <option value="120">120p</option>
                 </select>
+                <button type="button" class="picker-trigger" data-picker-for="d-exp-fps" data-picker-title="영상 프레임" data-picker-layout="grid"><span class="picker-val">24p</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
               </div>
             </div>
           </div>
@@ -572,7 +620,8 @@
             </div>
             <div class="fine-row">
               <span class="fine-label">조리개</span>
-              <select id="d-dof-aperture" class="clean-select" aria-label="심도 조리개"></select>
+              <select id="d-dof-aperture" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+              <button type="button" class="picker-trigger" data-picker-for="d-dof-aperture" data-picker-title="조리개" data-picker-layout="grid"><span class="picker-val">f/2.8</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
             </div>
             <div class="fine-row">
               <span class="fine-label">초점 거리 (m)</span>
@@ -580,10 +629,11 @@
             </div>
             <div class="fine-row">
               <span class="fine-label">센서</span>
-              <select id="d-dof-crop" class="clean-select" aria-label="심도 센서">
+              <select id="d-dof-crop" class="sr-select" aria-hidden="true" tabindex="-1">
                 <option value="ff">풀프레임</option>
                 <option value="s35">Super35</option>
               </select>
+              <button type="button" class="picker-trigger" data-picker-for="d-dof-crop" data-picker-title="센서" data-picker-layout="list"><span class="picker-val">풀프레임</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
             </div>
             <div class="fine-row">
               <span class="fine-label">착란원 (mm)</span>
@@ -607,14 +657,16 @@
             <div class="fine-row">
               <span class="fine-label">비율 / 센서</span>
               <div class="coord-pair">
-                <select id="d-fov-aspect" class="clean-select" aria-label="화면 비율">
+                <select id="d-fov-aspect" class="sr-select" aria-hidden="true" tabindex="-1">
                   <option value="3:2">3:2 사진</option>
                   <option value="16:9">16:9 영상</option>
                 </select>
-                <select id="d-fov-crop" class="clean-select" aria-label="화각 센서">
+                <button type="button" class="picker-trigger" data-picker-for="d-fov-aspect" data-picker-title="화면 비율" data-picker-layout="list"><span class="picker-val">3:2 사진</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+                <select id="d-fov-crop" class="sr-select" aria-hidden="true" tabindex="-1">
                   <option value="ff">풀프레임</option>
                   <option value="s35">Super35</option>
                 </select>
+                <button type="button" class="picker-trigger" data-picker-for="d-fov-crop" data-picker-title="센서" data-picker-layout="list"><span class="picker-val">풀프레임</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
               </div>
             </div>
           </div>
@@ -629,9 +681,27 @@
         </summary>
         <div class="drawer-body" id="gear-spec-body"></div>
       </details>
+
+      <button type="button" class="secondary-btn guide-reopen-btn" id="btn-open-guide">
+        <svg aria-hidden="true"><use href="#i-help"/></svg>
+        <span>3초 사용법 다시 보기</span>
+      </button>
     </section>
 
   </main>
+
+  <!-- Unified Liquid Glass Bottom Sheet (Custom Pickers, Preset Naming & Guide) -->
+  <div class="sheet-backdrop" id="app-sheet-backdrop" hidden></div>
+  <section class="app-sheet" id="app-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h3 class="sheet-title" id="sheet-title">선택</h3>
+      <button type="button" class="icon-btn sheet-close" id="sheet-close" aria-label="닫기">
+        <svg aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </section>
 
   <!-- Floating Glass Toast (Undo / Status Feedback) -->
   <div class="app-toast" id="app-toast" role="status" aria-live="polite" aria-atomic="true">

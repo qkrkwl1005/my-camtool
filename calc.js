@@ -2244,6 +2244,192 @@
     };
   }
 
+  function parseHeicExif(bytes, dv) {
+    if (!bytes || !dv || bytes.length < 16) return { found: false, reason: 'TOO_SHORT' };
+
+    function readU32BE(off) {
+      if (off < 0 || off + 4 > bytes.length) return 0;
+      return dv.getUint32(off, false);
+    }
+
+    function readStr4(off) {
+      if (off < 0 || off + 4 > bytes.length) return '';
+      return String.fromCharCode(bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]);
+    }
+
+    function readUintBE(off, nBytes) {
+      if (nBytes <= 0) return 0;
+      if (off < 0 || off + nBytes > bytes.length) return NaN;
+      var v = 0;
+      for (var i = 0; i < nBytes; i++) {
+        v = v * 256 + bytes[off + i];
+      }
+      return v;
+    }
+
+    function isTiffHeaderAt(pos) {
+      if (pos < 0 || pos + 8 > bytes.length) return false;
+      var le = bytes[pos] === 0x49 && bytes[pos + 1] === 0x49 && bytes[pos + 2] === 0x2A && bytes[pos + 3] === 0x00;
+      var be = bytes[pos] === 0x4D && bytes[pos + 1] === 0x4D && bytes[pos + 2] === 0x00 && bytes[pos + 3] === 0x2A;
+      return le || be;
+    }
+
+    function hasHeifBrand() {
+      if (readStr4(4) !== 'ftyp') return false;
+      var ftypSize = readU32BE(0);
+      if (ftypSize < 12 || ftypSize > bytes.length) return false;
+      var brands = ['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'];
+      var major = readStr4(8);
+      if (brands.indexOf(major) !== -1) return true;
+      for (var off = 16; off + 4 <= ftypSize; off += 4) {
+        if (brands.indexOf(readStr4(off)) !== -1) return true;
+      }
+      return false;
+    }
+
+    if (!hasHeifBrand()) {
+      return { found: false, reason: 'NOT_HEIC' };
+    }
+
+    function readBoxHeader(pos, limit) {
+      if (pos + 8 > limit) return null;
+      var size = readU32BE(pos);
+      var type = readStr4(pos + 4);
+      var hdrSize = 8;
+      if (size === 1) {
+        if (pos + 16 > limit) return null;
+        size = readUintBE(pos + 8, 8);
+        hdrSize = 16;
+      } else if (size === 0) {
+        size = limit - pos;
+      }
+      if (!isFinite(size) || size < hdrSize || pos + size > limit) return null;
+      return { start: pos, size: size, end: pos + size, type: type, hdrSize: hdrSize };
+    }
+
+    // 1. Primary ISO-BMFF path: meta -> iinf -> iloc -> TIFF offset
+    var pos = 0;
+    var metaBox = null;
+    while (pos + 8 <= bytes.length) {
+      var box = readBoxHeader(pos, bytes.length);
+      if (!box) break;
+      if (box.type === 'meta') {
+        metaBox = box;
+        break;
+      }
+      pos = box.end;
+    }
+
+    if (metaBox && metaBox.start + metaBox.hdrSize + 4 <= metaBox.end) {
+      var childPos = metaBox.start + metaBox.hdrSize + 4; // FullBox version+flags
+      var iinfBox = null;
+      var ilocBox = null;
+      while (childPos + 8 <= metaBox.end) {
+        var child = readBoxHeader(childPos, metaBox.end);
+        if (!child) break;
+        if (child.type === 'iinf') iinfBox = child;
+        else if (child.type === 'iloc') ilocBox = child;
+        childPos = child.end;
+      }
+
+      var exifItemId = null;
+      if (iinfBox && iinfBox.start + 14 <= iinfBox.end) {
+        var iinfVer = bytes[iinfBox.start + 8];
+        var entryCount = iinfVer === 0
+          ? dv.getUint16(iinfBox.start + 12, false)
+          : readU32BE(iinfBox.start + 12);
+        var infePos = iinfBox.start + (iinfVer === 0 ? 14 : 16);
+        for (var ei = 0; ei < entryCount && infePos + 8 <= iinfBox.end; ei++) {
+          var infe = readBoxHeader(infePos, iinfBox.end);
+          if (!infe) break;
+          if (infe.type === 'infe' && infe.start + 20 <= infe.end) {
+            var infeVer = bytes[infe.start + 8];
+            if (infeVer === 2 && infe.start + 20 <= infe.end) {
+              var id2 = dv.getUint16(infe.start + 12, false);
+              if (readStr4(infe.start + 16) === 'Exif') {
+                exifItemId = id2;
+                break;
+              }
+            } else if (infeVer === 3 && infe.start + 22 <= infe.end) {
+              var id3 = readU32BE(infe.start + 12);
+              if (readStr4(infe.start + 18) === 'Exif') {
+                exifItemId = id3;
+                break;
+              }
+            }
+          }
+          infePos = infe.end;
+        }
+      }
+
+      if (exifItemId !== null && ilocBox && ilocBox.start + 16 <= ilocBox.end) {
+        var ilocVer = bytes[ilocBox.start + 8];
+        var szByte1 = bytes[ilocBox.start + 12];
+        var szByte2 = bytes[ilocBox.start + 13];
+        var offsetSize = (szByte1 >> 4) & 0x0F;
+        var lengthSize = szByte1 & 0x0F;
+        var baseOffsetSize = (szByte2 >> 4) & 0x0F;
+        var indexSize = (ilocVer === 1 || ilocVer === 2) ? (szByte2 & 0x0F) : 0;
+        var itemCount = ilocVer < 2
+          ? dv.getUint16(ilocBox.start + 14, false)
+          : readU32BE(ilocBox.start + 14);
+        var ip = ilocBox.start + (ilocVer < 2 ? 16 : 18);
+
+        for (var ii = 0; ii < itemCount && ip < ilocBox.end; ii++) {
+          var itemId = ilocVer < 2 ? dv.getUint16(ip, false) : readU32BE(ip);
+          ip += (ilocVer < 2 ? 2 : 4);
+          var constructionMethod = 0;
+          if (ilocVer === 1 || ilocVer === 2) {
+            if (ip + 2 > ilocBox.end) break;
+            constructionMethod = dv.getUint16(ip, false) & 0x0F;
+            ip += 2;
+          }
+          if (ip + 2 + baseOffsetSize + 2 > ilocBox.end) break;
+          ip += 2; // dataReferenceIndex
+          var baseOffset = readUintBE(ip, baseOffsetSize);
+          ip += baseOffsetSize;
+          var extentCount = dv.getUint16(ip, false);
+          ip += 2;
+
+          for (var xi = 0; xi < extentCount && ip < ilocBox.end; xi++) {
+            if ((ilocVer === 1 || ilocVer === 2) && indexSize > 0) ip += indexSize;
+            if (ip + offsetSize + lengthSize > ilocBox.end) break;
+            var extentOffset = readUintBE(ip, offsetSize);
+            ip += offsetSize + lengthSize;
+
+            if (xi === 0 && itemId === exifItemId && constructionMethod === 0) {
+              var itemAbs = baseOffset + extentOffset;
+              if (isFinite(itemAbs) && itemAbs >= 0 && itemAbs + 4 <= bytes.length) {
+                var exifRel = readU32BE(itemAbs);
+                var tiffStart = itemAbs + 4 + exifRel;
+                if (isTiffHeaderAt(tiffStart)) {
+                  return parseTiffExifAt(bytes, dv, tiffStart);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Resilient fallback inside verified HEIC: scan for 'Exif\0\0' followed by TIFF header
+    for (var si = 0; si <= bytes.length - 14; si++) {
+      if (
+        bytes[si] === 0x45 &&
+        bytes[si + 1] === 0x78 &&
+        bytes[si + 2] === 0x69 &&
+        bytes[si + 3] === 0x66 &&
+        bytes[si + 4] === 0x00 &&
+        bytes[si + 5] === 0x00 &&
+        isTiffHeaderAt(si + 6)
+      ) {
+        return parseTiffExifAt(bytes, dv, si + 6);
+      }
+    }
+
+    return { found: false, reason: 'NO_EXIF' };
+  }
+
   function parsePhotoContainer(input) {
     if (!input) return { format: 'unknown', exif: { found: false, reason: 'EMPTY' }, embeddedJpeg: null };
     var bytes;
@@ -2272,6 +2458,18 @@
         exif: parsed,
         embeddedJpeg: parsed.embeddedJpeg || null
       };
+    }
+
+    if (bytes.length >= 16 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+      var dvHeic = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      var heicRes = parseHeicExif(bytes, dvHeic);
+      if (heicRes.reason !== 'NOT_HEIC') {
+        return {
+          format: 'heic',
+          exif: heicRes,
+          embeddedJpeg: null
+        };
+      }
     }
 
     return { format: 'other', exif: { found: false, reason: 'UNSUPPORTED_CONTAINER' }, embeddedJpeg: null };
@@ -2903,6 +3101,7 @@
     CREATIVE_LOOK_LIMITS: CREATIVE_LOOK_LIMITS,
     CREATIVE_LOOKS: CREATIVE_LOOKS,
     parseJpegExif: parseJpegExif,
+    parseHeicExif: parseHeicExif,
     parsePhotoContainer: parsePhotoContainer,
     analyzePhotoPixels: analyzePhotoPixels,
     analyzePhotoAndRecommend: analyzePhotoAndRecommend

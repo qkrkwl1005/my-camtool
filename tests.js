@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v13'") !== -1, 'sw.js bumps cache version to my-camtool-v13');
+assert(swJs.indexOf("'my-camtool-v14'") !== -1, 'sw.js bumps cache version to my-camtool-v14');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1168,6 +1168,144 @@ assert(
   );
   assert(Calc.parsePhotoContainer(sonyExifBuf).format === 'jpeg', 'parsePhotoContainer detects standard JPEG');
   assert(Calc.parsePhotoContainer(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7])).format === 'other', 'parsePhotoContainer safely handles non-photo bytes');
+})();
+
+// 34. v14 — HEIC ISO-BMFF EXIF parser, custom glass pickers, outdoor high-contrast, & onboarding
+(function () {
+  function writeStr(arr, off, s) {
+    for (var i = 0; i < s.length; i++) arr[off + i] = s.charCodeAt(i);
+  }
+  function buildBeTiffExif(cfg) {
+    var t = new Uint8Array(640);
+    var dv = new DataView(t.buffer);
+    dv.setUint16(0, 0x4D4D, false); // MM big-endian
+    dv.setUint16(2, 42, false);
+    dv.setUint32(4, 8, false);
+    var heap = 240;
+    function putS(s) {
+      var p = heap;
+      for (var i = 0; i < s.length; i++) t[heap++] = s.charCodeAt(i);
+      t[heap++] = 0;
+      return p;
+    }
+    function setE(base, idx, tag, type, cnt, val) {
+      var p = base + 2 + idx * 12;
+      dv.setUint16(p, tag, false);
+      dv.setUint16(p + 2, type, false);
+      dv.setUint32(p + 4, cnt, false);
+      if (type === 3 && cnt === 1) dv.setUint16(p + 8, val, false);
+      else dv.setUint32(p + 8, val, false);
+    }
+    var ifd0 = 8;
+    var exifOff = 420;
+    dv.setUint16(ifd0, 3, false);
+    setE(ifd0, 0, 0x010F, 2, 5, putS('SONY'));
+    setE(ifd0, 1, 0x0110, 2, 10, putS('ILCE-7CM2'));
+    setE(ifd0, 2, 0x8769, 4, 1, exifOff);
+
+    dv.setUint16(exifOff, 5, false);
+    var shOff = heap; dv.setUint32(heap, 1, false); dv.setUint32(heap + 4, 125, false); heap += 8;
+    var apOff = heap; dv.setUint32(heap, 80, false); dv.setUint32(heap + 4, 10, false); heap += 8;
+    var flOff = heap; dv.setUint32(heap, 1000, false); dv.setUint32(heap + 4, 10, false); heap += 8;
+    setE(exifOff, 0, 0x829A, 5, 1, shOff);
+    setE(exifOff, 1, 0x829D, 5, 1, apOff);
+    setE(exifOff, 2, 0x8827, 3, 1, cfg.iso || 100);
+    setE(exifOff, 3, 0x920A, 5, 1, flOff);
+    setE(exifOff, 4, 0x9207, 3, 1, 255);
+    return t;
+  }
+
+  var tiffPayload = buildBeTiffExif({ iso: 100 });
+  var heic = new Uint8Array(1024);
+  var hdv = new DataView(heic.buffer);
+
+  // ftyp (24 bytes): 'heic'
+  hdv.setUint32(0, 24, false);
+  writeStr(heic, 4, 'ftyp');
+  writeStr(heic, 8, 'heic');
+  writeStr(heic, 16, 'mif1');
+
+  // Decoy 'Exif\0\0' inside infe v2 (24 bytes) inside iinf (38 bytes)
+  var infeSize = 24;
+  var iinfSize = 14 + infeSize; // 38
+  var ilocSize = 30;
+  var metaOff = 24;
+  var metaSize = 12 + iinfSize + ilocSize; // 80
+  var mdatOff = metaOff + metaSize; // 104
+  var mdatPayloadOff = mdatOff + 8; // 112: 4-byte exif_tiff_header_offset (6) + 'Exif\0\0' + TIFF
+  var exifItemAbs = mdatPayloadOff;
+  var exifRel = 6;
+
+  // meta header
+  hdv.setUint32(metaOff, metaSize, false);
+  writeStr(heic, metaOff + 4, 'meta');
+  // iinf box
+  var pIinf = metaOff + 12;
+  hdv.setUint32(pIinf, iinfSize, false);
+  writeStr(heic, pIinf + 4, 'iinf');
+  hdv.setUint16(pIinf + 12, 1, false); // entryCount = 1
+  // infe v2
+  var pInfe = pIinf + 14;
+  hdv.setUint32(pInfe, infeSize, false);
+  writeStr(heic, pInfe + 4, 'infe');
+  heic[pInfe + 8] = 2; // version 2
+  hdv.setUint16(pInfe + 12, 7, false); // itemId = 7
+  writeStr(heic, pInfe + 16, 'Exif');
+  heic[pInfe + 20] = 0; heic[pInfe + 21] = 0; // creates decoy 'Exif\0\0' not followed by TIFF
+
+  // iloc v0: offsetSize=4, lengthSize=4, baseOffsetSize=0, itemCount=1
+  var pIloc = pIinf + iinfSize;
+  hdv.setUint32(pIloc, ilocSize, false);
+  writeStr(heic, pIloc + 4, 'iloc');
+  heic[pIloc + 12] = 0x44; // offsetSize=4, lengthSize=4
+  heic[pIloc + 13] = 0x00; // baseOffsetSize=0
+  hdv.setUint16(pIloc + 14, 1, false); // itemCount=1
+  hdv.setUint16(pIloc + 16, 7, false); // itemId=7
+  hdv.setUint16(pIloc + 20, 1, false); // extentCount=1
+  hdv.setUint32(pIloc + 22, exifItemAbs, false); // extentOffset
+  hdv.setUint32(pIloc + 26, 4 + exifRel + tiffPayload.length, false); // extentLength
+
+  // mdat box
+  hdv.setUint32(mdatOff, 8 + 4 + exifRel + tiffPayload.length, false);
+  writeStr(heic, mdatOff + 4, 'mdat');
+  hdv.setUint32(exifItemAbs, exifRel, false);
+  writeStr(heic, exifItemAbs + 4, 'Exif');
+  heic.set(tiffPayload, exifItemAbs + 4 + exifRel);
+
+  var parsedHeic = Calc.parsePhotoContainer(heic);
+  assert(parsedHeic.format === 'heic' && parsedHeic.exif.found === true, 'parsePhotoContainer parses ISO-BMFF HEIC container via meta/iinf/iloc');
+  assert(
+    parsedHeic.exif.model === 'ILCE-7CM2' && parsedHeic.exif.fNumber === 8 && parsedHeic.exif.iso === 100 && parsedHeic.exif.meteringLabel === '하이라이트 중점',
+    'parsePhotoContainer reads HEIC Sony ILCE-7CM2 EXIF (f/8, ISO 100, 하이라이트 중점)'
+  );
+
+  // Fallback scan test when iloc is absent inside ftyp(mif1)
+  var mif = new Uint8Array(800);
+  var mdv = new DataView(mif.buffer);
+  mdv.setUint32(0, 20, false);
+  writeStr(mif, 4, 'ftyp');
+  writeStr(mif, 8, 'mif1');
+  writeStr(mif, 24, 'Exif'); // decoy without TIFF header
+  writeStr(mif, 60, 'Exif');
+  mif.set(tiffPayload, 66);
+  var parsedMif = Calc.parsePhotoContainer(mif);
+  assert(parsedMif.format === 'heic' && parsedMif.exif.found === true && parsedMif.exif.model === 'ILCE-7CM2', 'parsePhotoContainer falls back cleanly to verified Exif+TIFF inside HEIF/mif1');
+
+  assert(
+    indexHtml.indexOf('id="btn-outdoor-mode"') !== -1 &&
+    indexHtml.indexOf('id="onboard-card"') !== -1 &&
+    indexHtml.indexOf('id="app-sheet"') !== -1 &&
+    indexHtml.indexOf('class="picker-trigger"') !== -1 &&
+    indexHtml.indexOf('.heic,.HEIC') !== -1,
+    'index.html wires outdoor high-contrast button, onboarding card, bottom sheet, custom pickers, and HEIC accept'
+  );
+  assert(
+    appJs.indexOf('openSelectPicker(') !== -1 &&
+    appJs.indexOf('openPresetEditorSheet(') !== -1 &&
+    appJs.indexOf('applyOutdoorMode(') !== -1 &&
+    appJs.indexOf('deviceorientationabsolute') !== -1,
+    'app.js wires custom glass pickers, preset naming/rename, outdoor mode, and hardened iOS compass'
+  );
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');

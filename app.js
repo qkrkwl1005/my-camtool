@@ -6,6 +6,8 @@
   var VALID_VIEWS = ['setup', 'coach', 'tools'];
   var VALID_MODES = ['video', 'sharp', 'backlight'];
   var PRESET_STORAGE_KEY = 'myCamtoolUserPresetsV12';
+  var OUTDOOR_STORAGE_KEY = 'myCamtoolOutdoorV14';
+  var ONBOARD_STORAGE_KEY = 'myCamtoolOnboardedV14';
 
   var EV_LABELS = [
     { ev: 15, name: '맑은 대낮' },
@@ -45,6 +47,7 @@
       backlight: { mode: 'photo_raw', diff: 5.0 },
       coach: {
         loaded: false,
+        exifOnly: false,
         format: '',
         filename: '',
         previewUrl: '',
@@ -68,7 +71,8 @@
         dateStr: todayIso(),
         minutesLocal: nowMinutes(),
         headingDeg: null,
-        compassActive: false
+        compassActive: false,
+        compassAccuracy: null
       },
       calc: {
         sub: 'exp',
@@ -99,6 +103,9 @@
   var toastTimer = null;
   var toastUndoFn = null;
   var compassListener = null;
+  var compassAbsListener = null;
+  var sheetReturnEl = null;
+  var sheetEscHandler = null;
   var lastHeadlines = {};
 
   function $(id) {
@@ -223,7 +230,168 @@
   }
 
   /* =========================================================
-     User Presets (localStorage)
+     Outdoor High-Contrast Mode, Onboarding & Glass Bottom Sheet
+     ========================================================= */
+  function applyOutdoorMode(enabled, silent) {
+    var on = !!enabled;
+    document.documentElement.classList.toggle('is-outdoor', on);
+    var btn = $('btn-outdoor-mode');
+    if (btn) {
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', on ? '#000000' : '#080A0F');
+    try {
+      localStorage.setItem(OUTDOOR_STORAGE_KEY, on ? '1' : '0');
+    } catch (e) { /* ignore private mode */ }
+    if (!silent) {
+      showToast(on ? '야외 고대비 켜짐' : '야외 고대비 꺼짐');
+    }
+  }
+
+  function initOutdoorMode() {
+    var saved = false;
+    try { saved = localStorage.getItem(OUTDOOR_STORAGE_KEY) === '1'; } catch (e) {}
+    applyOutdoorMode(saved, true);
+  }
+
+  function initOnboarding() {
+    var card = $('onboard-card');
+    if (!card) return;
+    var done = false;
+    try { done = localStorage.getItem(ONBOARD_STORAGE_KEY) === '1'; } catch (e) {}
+    card.hidden = done;
+  }
+
+  function dismissOnboarding() {
+    var card = $('onboard-card');
+    if (card) card.hidden = true;
+    try { localStorage.setItem(ONBOARD_STORAGE_KEY, '1'); } catch (e) {}
+    requestAnimationFrame(syncAllThumbs);
+  }
+
+  function closeSheet() {
+    var backdrop = $('app-sheet-backdrop');
+    var sheet = $('app-sheet');
+    if (sheetEscHandler) {
+      document.removeEventListener('keydown', sheetEscHandler);
+      sheetEscHandler = null;
+    }
+    if (backdrop) backdrop.classList.remove('is-open');
+    if (sheet) sheet.classList.remove('is-open');
+    setTimeout(function () {
+      if (backdrop && !backdrop.classList.contains('is-open')) backdrop.hidden = true;
+      if (sheet && !sheet.classList.contains('is-open')) {
+        sheet.hidden = true;
+        var body = $('sheet-body');
+        if (body) body.innerHTML = '';
+      }
+    }, 220);
+    if (sheetReturnEl && typeof sheetReturnEl.focus === 'function') {
+      try { sheetReturnEl.focus(); } catch (e) {}
+    }
+    sheetReturnEl = null;
+  }
+
+  function openSheet(opts) {
+    var backdrop = $('app-sheet-backdrop');
+    var sheet = $('app-sheet');
+    var titleEl = $('sheet-title');
+    var bodyEl = $('sheet-body');
+    if (!backdrop || !sheet || !bodyEl) return;
+
+    sheetReturnEl = opts.triggerEl || document.activeElement;
+    if (titleEl) titleEl.textContent = opts.title || '선택';
+    bodyEl.innerHTML = opts.bodyHtml || '';
+    backdrop.hidden = false;
+    sheet.hidden = false;
+    void sheet.offsetWidth;
+    backdrop.classList.add('is-open');
+    sheet.classList.add('is-open');
+
+    if (sheetEscHandler) document.removeEventListener('keydown', sheetEscHandler);
+    sheetEscHandler = function (ev) {
+      if (ev.key === 'Escape') closeSheet();
+    };
+    document.addEventListener('keydown', sheetEscHandler);
+
+    if (typeof opts.onMount === 'function') {
+      opts.onMount(bodyEl);
+    }
+  }
+
+  function openGuideSheet(triggerEl) {
+    openSheet({
+      title: '3초 사용법',
+      triggerEl: triggerEl,
+      bodyHtml:
+        '<div class="onboard-steps">' +
+          '<div class="onboard-step"><span class="onboard-num">1</span><span><strong>세팅</strong> — 영상 24p·둘다 선명·역광을 빛/상황 버튼만으로 바로 계산합니다.</span></div>' +
+          '<div class="onboard-step"><span class="onboard-num">2</span><span><strong>사진 코치</strong> — 소니 .ARW 원본 · 아이폰 .HEIC · .JPG를 기기 안에서 바로 분석합니다.</span></div>' +
+          '<div class="onboard-step"><span class="onboard-num">3</span><span><strong>태양 · 도구</strong> — 골든아워·CPL 방향, 수동 계산기, 우상단 야외 고대비 버튼을 지원합니다.</span></div>' +
+        '</div>' +
+        '<button type="button" class="primary-cta" id="sheet-guide-ok">확인</button>',
+      onMount: function (body) {
+        var ok = body.querySelector('#sheet-guide-ok');
+        if (ok) ok.addEventListener('click', closeSheet);
+      }
+    });
+  }
+
+  function syncPickerTriggers() {
+    document.querySelectorAll('.picker-trigger[data-picker-for]').forEach(function (btn) {
+      var sel = $(btn.getAttribute('data-picker-for'));
+      var valSpan = btn.querySelector('.picker-val');
+      if (!sel || !valSpan) return;
+      if (sel.id === 'a-sun-city' && !sel.value) {
+        valSpan.textContent = 'GPS 현재 위치';
+        return;
+      }
+      var opt = sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+      valSpan.textContent = opt ? opt.textContent : '';
+    });
+  }
+
+  function openSelectPicker(selectId, title, layout, triggerEl) {
+    var sel = $(selectId);
+    if (!sel) return;
+    var lookDescMap = {};
+    if (selectId === 'a-coach-look-select') {
+      Calc.CREATIVE_LOOKS.forEach(function (lk) { lookDescMap[lk.id] = lk.desc; });
+    }
+    var currentVal = sel.value;
+    var optsHtml = Array.prototype.map.call(sel.options, function (opt) {
+      var active = opt.value === currentVal;
+      var sub = lookDescMap[opt.value] ? '<span class="sheet-opt-sub">' + esc(lookDescMap[opt.value]) + '</span>' : '';
+      return '<button type="button" class="sheet-opt' + (active ? ' active' : '') + '" data-opt-val="' + esc(opt.value) + '">' +
+        '<span>' + esc(opt.textContent) + '</span>' + sub +
+      '</button>';
+    }).join('');
+    var isGrid = layout === 'grid';
+    openSheet({
+      title: title || '선택',
+      triggerEl: triggerEl,
+      bodyHtml: '<div class="' + (isGrid ? 'sheet-grid' : 'sheet-list') + '">' + optsHtml + '</div>',
+      onMount: function (body) {
+        var activeBtn = body.querySelector('.sheet-opt.active');
+        if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+          setTimeout(function () { activeBtn.scrollIntoView({ block: 'center', behavior: 'auto' }); }, 20);
+        }
+        body.addEventListener('click', function (ev) {
+          var optBtn = ev.target.closest('[data-opt-val]');
+          if (!optBtn) return;
+          sel.value = optBtn.getAttribute('data-opt-val');
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          syncPickerTriggers();
+          closeSheet();
+        });
+      }
+    });
+  }
+
+  /* =========================================================
+     User Presets (localStorage + Custom Naming / Rename)
      ========================================================= */
   function loadUserPresets() {
     try {
@@ -241,30 +409,107 @@
     } catch (e) { /* ignore private mode quota */ }
   }
 
-  function saveCurrentPreset() {
+  function buildCurrentPresetDraft() {
     var mode = state.setupMode;
-    var label;
-    var tag;
-    var patch;
     if (mode === 'video') {
-      tag = '영상';
-      label = state.video.fps + 'p · ' + (state.video.profile === 'slog3' ? 'S-Log3' : '표준') + ' · f/' + state.video.aperture + ' · EV ' + state.video.ev;
-      patch = Object.assign({}, state.video);
-    } else if (mode === 'sharp') {
-      tag = '선명';
-      label = state.sharp.focal + 'mm · ' + state.sharp.sub + 'm ~ ' + (isFinite(state.sharp.bg) ? state.sharp.bg + 'm' : '∞');
-      patch = Object.assign({}, state.sharp, { bg: isFinite(state.sharp.bg) ? state.sharp.bg : 'inf' });
-    } else {
-      tag = '역광';
-      var mLbl = state.backlight.mode === 'photo_raw' ? '사진 RAW' : (state.backlight.mode === 'video_slog3' ? 'S-Log3' : '표준');
-      label = mLbl + ' · +' + state.backlight.diff.toFixed(1) + '스톱';
-      patch = Object.assign({}, state.backlight);
+      return {
+        mode: mode,
+        tag: '영상',
+        defaultName: evHumanLabel(state.video.ev).split(' · ')[0] + ' ' + state.video.fps + 'p · f/' + state.video.aperture,
+        label: state.video.fps + 'p · ' + (state.video.profile === 'slog3' ? 'S-Log3' : '표준') + ' · f/' + state.video.aperture + ' · EV ' + state.video.ev,
+        patch: Object.assign({}, state.video)
+      };
     }
-    var list = loadUserPresets();
-    list.unshift({ id: 'u-' + Date.now(), mode: mode, tag: tag, label: label, patch: patch });
-    writeUserPresets(list.slice(0, 6));
-    renderQuickPresets();
-    showToast('내 프리셋에 저장됨');
+    if (mode === 'sharp') {
+      return {
+        mode: mode,
+        tag: '선명',
+        defaultName: state.sharp.focal + 'mm 둘다 선명',
+        label: state.sharp.focal + 'mm · ' + state.sharp.sub + 'm ~ ' + (isFinite(state.sharp.bg) ? state.sharp.bg + 'm' : '∞'),
+        patch: Object.assign({}, state.sharp, { bg: isFinite(state.sharp.bg) ? state.sharp.bg : 'inf' })
+      };
+    }
+    var mLbl = state.backlight.mode === 'photo_raw' ? '사진 RAW' : (state.backlight.mode === 'video_slog3' ? 'S-Log3' : '표준');
+    return {
+      mode: mode,
+      tag: '역광',
+      defaultName: mLbl + ' 역광 +' + state.backlight.diff.toFixed(1),
+      label: mLbl + ' · +' + state.backlight.diff.toFixed(1) + '스톱',
+      patch: Object.assign({}, state.backlight)
+    };
+  }
+
+  function openPresetEditorSheet(existingPreset, triggerEl) {
+    var isEdit = !!(existingPreset && existingPreset.id);
+    var draft = isEdit ? existingPreset : buildCurrentPresetDraft();
+    var initialName = isEdit ? (existingPreset.name || existingPreset.label) : draft.defaultName;
+    var quickNames = ['성수 오후 인물', '카페 실내 영상', '바닷가 역광', '여행 스냅', '해변 24p'];
+
+    openSheet({
+      title: isEdit ? '프리셋 이름 변경' : '내 프리셋 저장',
+      triggerEl: triggerEl,
+      bodyHtml:
+        '<div class="sheet-recipe-pill">' + esc(draft.label) + '</div>' +
+        '<input type="text" class="sheet-text-input" id="sheet-preset-name" maxlength="24" placeholder="프리셋 이름 입력" value="' + esc(initialName) + '">' +
+        '<div class="sheet-tag-row">' +
+          quickNames.map(function (n) {
+            return '<button type="button" class="mini-btn" data-preset-pick="' + esc(n) + '">' + esc(n) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="sheet-actions">' +
+          '<button type="button" class="secondary-btn" id="sheet-preset-cancel">취소</button>' +
+          '<button type="button" class="primary-cta" id="sheet-preset-save" style="min-height:44px">저장</button>' +
+        '</div>',
+      onMount: function (body) {
+        var inp = body.querySelector('#sheet-preset-name');
+        var saveBtn = body.querySelector('#sheet-preset-save');
+        var cancelBtn = body.querySelector('#sheet-preset-cancel');
+        if (inp) setTimeout(function () { inp.focus(); inp.select(); }, 40);
+
+        function commit() {
+          var finalName = ((inp && inp.value) || '').trim() || initialName;
+          var list = loadUserPresets();
+          if (isEdit) {
+            list = list.map(function (item) {
+              return item.id === existingPreset.id ? Object.assign({}, item, { name: finalName }) : item;
+            });
+            writeUserPresets(list);
+            renderQuickPresets();
+            closeSheet();
+            showToast('프리셋 이름이 변경됨');
+          } else {
+            list.unshift({
+              id: 'u-' + Date.now(),
+              name: finalName,
+              mode: draft.mode,
+              tag: draft.tag,
+              label: draft.label,
+              patch: draft.patch
+            });
+            writeUserPresets(list.slice(0, 6));
+            renderQuickPresets();
+            closeSheet();
+            showToast('내 프리셋에 저장됨');
+          }
+        }
+
+        body.querySelectorAll('[data-preset-pick]').forEach(function (tagBtn) {
+          tagBtn.addEventListener('click', function () {
+            if (inp) inp.value = tagBtn.getAttribute('data-preset-pick');
+          });
+        });
+        if (cancelBtn) cancelBtn.addEventListener('click', closeSheet);
+        if (saveBtn) saveBtn.addEventListener('click', commit);
+        if (inp) {
+          inp.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') {
+              ev.preventDefault();
+              commit();
+            }
+          });
+        }
+      }
+    });
   }
 
   function renderQuickPresets() {
@@ -282,10 +527,18 @@
     var list = loadUserPresets();
     userBox.hidden = list.length === 0;
     userBox.innerHTML = list.map(function (p) {
+      var title = p.name || p.label;
+      var showSub = !!(p.name && p.name !== p.label);
       return '<div class="user-preset-row">' +
         '<button type="button" class="user-preset-open" data-up-open="' + esc(p.id) + '">' +
-          '<span class="user-preset-label">' + esc(p.label) + '</span>' +
+          '<span class="user-preset-text">' +
+            '<span class="user-preset-name">' + esc(title) + '</span>' +
+            (showSub ? '<span class="user-preset-sub">' + esc(p.label) + '</span>' : '') +
+          '</span>' +
           '<span class="user-preset-tag">' + esc(p.tag) + '</span>' +
+        '</button>' +
+        '<button type="button" class="user-preset-edit" data-up-edit="' + esc(p.id) + '" aria-label="프리셋 이름 변경">' +
+          '<svg aria-hidden="true"><use href="#i-edit"/></svg>' +
         '</button>' +
         '<button type="button" class="user-preset-del" data-up-del="' + esc(p.id) + '" aria-label="프리셋 삭제">' +
           '<svg aria-hidden="true"><use href="#i-close"/></svg>' +
@@ -404,6 +657,7 @@
     $('c-ev-val').textContent = evHumanLabel(v.ev);
     $('c-ev-fine').textContent = 'EV ' + v.ev.toFixed(1);
     if ($('c-aperture')) $('c-aperture').value = String(v.aperture);
+    syncPickerTriggers();
 
     document.querySelectorAll('#c-fps-chips .chip').forEach(function (b) {
       var active = Number(b.getAttribute('data-fps')) === v.fps;
@@ -686,50 +940,120 @@
     $('coach-loaded').hidden = !c.loaded;
     if (!c.loaded) return;
 
-    $('coach-fmt-pill').textContent = c.format === 'arw' ? 'ARW' : 'JPG';
+    $('coach-fmt-pill').textContent = c.format === 'arw' ? 'ARW' : (c.format === 'heic' ? 'HEIC' : 'JPG');
     $('coach-filename').textContent = c.filename;
+    if ($('a-coach-preview')) $('a-coach-preview').hidden = !!c.exifOnly;
+    if ($('coach-thumb-fallback')) $('coach-thumb-fallback').hidden = !c.exifOnly;
 
     var ex = c.exif && c.exif.found ? c.exif : null;
-    var effectiveExif = ex && ex.fNumber && ex.shutterSec && ex.iso
+    var hasExifExp = !!(ex && ex.fNumber && ex.shutterSec && ex.iso);
+    var effectiveExif = hasExifExp
       ? ex
       : { fNumber: c.manualAp, shutterSec: c.manualShutter, iso: c.manualIso, focalMm: (ex && ex.focalMm) || 35 };
 
-    if (ex && ex.fNumber && ex.shutterSec && ex.iso) {
+    if (hasExifExp) {
       $('a-coach-file-status').textContent =
         (ex.focalMm ? ex.focalMm + 'mm · ' : '') + 'f/' + ex.fNumber + ' · ' + ex.shutterLabel + ' · ISO ' + ex.iso;
     } else {
       $('a-coach-file-status').textContent = 'EXIF 없음 · 아래 고급 설정 노출 기준 분석';
     }
 
-    var rec = Calc.analyzePhotoAndRecommend({
-      pixels: c.pixels,
-      exif: effectiveExif,
-      mountedFilterStops: c.filterStops,
-      goal: c.goal,
-      baseLook: c.baseLook,
-      videoProfile: c.videoProfile,
-      videoFps: c.videoFps
-    }, GEAR);
+    var diag;
+    var photoDial;
+    var lookLine;
+    var meteringLine;
+    var videoRec;
+    var measuredSceneEv = null;
+    var px = c.pixels;
+    var exifIssues = [];
 
-    var diag = buildPlainDiagnosis(rec);
-    var pRec = rec.photoRec;
-    var vRec = rec.videoRec;
-    var look = rec.creativeLook;
+    if (c.exifOnly) {
+      var diffLimit = Calc.diffractionLimitFNumber(GEAR);
+      var maxAp = GEAR.lens.aperture.max;
+      var minAp = GEAR.lens.aperture.min;
+      measuredSceneEv = Math.max(0, Math.min(17, Number(Calc.ev100(effectiveExif.fNumber, effectiveExif.shutterSec, effectiveExif.iso, c.filterStops).toFixed(1))));
 
-    var photoDial = pRec && pRec.fNumber
-      ? ('f/' + pRec.fNumber + ' · ' + pRec.shutter.label + ' · ISO ' + pRec.iso)
-      : '노출 정보 필요';
+      var targetF = Math.min(effectiveExif.fNumber, diffLimit);
+      if (c.goal === 'portrait' && targetF > 4) targetF = 4;
+      targetF = Calc.snapToStep(Math.max(maxAp, Math.min(minAp, targetF)), Calc.APERTURE_STOPS_THIRD, 'nearest');
 
-    var lookChanges = (look.changedItems || []).slice(0, 3).map(function (it) {
-      return it.label + ' ' + (it.formatted || (it.value > 0 ? '+' + it.value : it.value));
-    }).join(' · ');
-    var baseLookName = (look.baseLook && look.baseLook.name) ? look.baseLook.name : c.baseLook;
-    var lookLine = baseLookName + (lookChanges ? ' · ' + lookChanges : ' · 기본값 유지');
-    var meteringLine = (pRec.meteringAdvice || '멀티 측광') + ' · ' + (look.wbShift && look.wbShift.label ? look.wbShift.label : 'WB 유지');
+      var targetIso = effectiveExif.iso > 12800
+        ? Calc.snapToStep(Math.max(100, effectiveExif.iso / Math.pow(Math.max(1, effectiveExif.fNumber / targetF), 2)), Calc.getIsoStepsForMode('photo', GEAR), 'nearest')
+        : (measuredSceneEv >= 11 ? 100 : effectiveExif.iso);
 
-    var videoDial = vRec && vRec.available ? vRec.display.headline : 'EXIF 노출값 필요';
-    var videoNote = vRec && vRec.available
-      ? ('측정 밝기 EV ' + rec.measuredSceneEv.toFixed(1) + ' 기준 · ' + (c.videoProfile === 'slog3' ? 'S-Log3' : '표준'))
+      var solvedShutter = Calc.solveExposure({
+        solveFor: 'shutter',
+        ev: measuredSceneEv,
+        fNumber: targetF,
+        iso: targetIso,
+        mode: 'photo_mech'
+      }, GEAR);
+      var targetShutter = (solvedShutter && solvedShutter.snappedShutter)
+        ? solvedShutter.snappedShutter
+        : Calc.snapShutter(effectiveExif.shutterSec, Calc.getShutterStepsForMode('photo_mech', GEAR));
+
+      if (hasExifExp && ex.fNumber > diffLimit) {
+        diag = { cls: 'status-warn', text: '조리개가 조여졌어요 · f/' + diffLimit + ' 이하로 여세요 (EXIF)' };
+        exifIssues.push('조리개 f/' + ex.fNumber + '는 회절 주의 구간입니다.');
+      } else if (hasExifExp && ex.iso > 12800) {
+        diag = { cls: 'status-warn', text: 'ISO가 높아요 · 조리개를 열어 노이즈를 줄이세요 (EXIF)' };
+        exifIssues.push('고감도 ISO ' + ex.iso + '로 노이즈가 커집니다.');
+      } else if (hasExifExp && ex.shutterSec > (c.goal === 'portrait' ? 1 / 125 : 1 / 30) + 1e-9) {
+        diag = { cls: 'status-warn', text: '셔터가 느려요 · 움직임 흔들림을 주의하세요 (EXIF)' };
+        exifIssues.push('셔터 ' + ex.shutterLabel + '는 피사체 움직임에 취약합니다.');
+      } else {
+        diag = { cls: 'status-ok', text: 'HEIC EXIF 읽기 완료 · 아래 세팅을 참고하세요' };
+      }
+
+      photoDial = 'f/' + targetF + ' · ' + targetShutter.label + ' · ISO ' + targetIso;
+      var foundLook = Calc.CREATIVE_LOOKS.filter(function (lk) { return lk.id === c.baseLook; })[0] || Calc.CREATIVE_LOOKS[0];
+      lookLine = foundLook.name + ' · 기본값 유지 (EXIF 기준)';
+      meteringLine = (ex && ex.meteringLabel ? ex.meteringLabel + ' 측광' : '멀티 측광') + ' · ' + ((ex && ex.whiteBalanceLabel) || 'WB 유지');
+
+      var vidAp = c.goal === 'landscape' ? Math.min(5.6, minAp) : maxAp;
+      var vidSolve = Calc.solveVideoNd({
+        fps: c.videoFps,
+        fNumber: vidAp,
+        sceneEv: measuredSceneEv,
+        profile: c.videoProfile
+      }, GEAR);
+      videoRec = {
+        available: true,
+        display: Calc.formatTabCDisplay(vidSolve, GEAR)
+      };
+    } else {
+      var rec = Calc.analyzePhotoAndRecommend({
+        pixels: px,
+        exif: effectiveExif,
+        mountedFilterStops: c.filterStops,
+        goal: c.goal,
+        baseLook: c.baseLook,
+        videoProfile: c.videoProfile,
+        videoFps: c.videoFps
+      }, GEAR);
+
+      measuredSceneEv = rec.measuredSceneEv;
+      diag = buildPlainDiagnosis(rec);
+      var pRec = rec.photoRec;
+      videoRec = rec.videoRec;
+      var look = rec.creativeLook;
+
+      photoDial = pRec && pRec.fNumber
+        ? ('f/' + pRec.fNumber + ' · ' + pRec.shutter.label + ' · ISO ' + pRec.iso)
+        : '노출 정보 필요';
+
+      var lookChanges = (look.changedItems || []).slice(0, 3).map(function (it) {
+        return it.label + ' ' + (it.formatted || (it.value > 0 ? '+' + it.value : it.value));
+      }).join(' · ');
+      var baseLookName = (look.baseLook && look.baseLook.name) ? look.baseLook.name : c.baseLook;
+      lookLine = baseLookName + (lookChanges ? ' · ' + lookChanges : ' · 기본값 유지');
+      meteringLine = (pRec.meteringAdvice || '멀티 측광') + ' · ' + (look.wbShift && look.wbShift.label ? look.wbShift.label : 'WB 유지');
+      exifIssues = (rec.issues || []).map(function (i) { return i.message; });
+    }
+
+    var videoDial = videoRec && videoRec.available ? videoRec.display.headline : 'EXIF 노출값 필요';
+    var videoNote = videoRec && videoRec.available && measuredSceneEv !== null
+      ? ('측정 밝기 EV ' + measuredSceneEv.toFixed(1) + ' 기준 · ' + (c.videoProfile === 'slog3' ? 'S-Log3' : '표준'))
       : '고급 설정에서 노출을 입력하면 24p ND를 계산합니다.';
 
     var card = $('a-coach-result');
@@ -753,12 +1077,12 @@
       '<div class="coach-rec-pane" id="coach-pane-video"' + (c.pane === 'video' ? '' : ' hidden') + '>' +
         '<h2 class="ans-headline">' + esc(videoDial) + '</h2>' +
         '<div class="ans-tip">' + esc(videoNote) + '</div>' +
-        (vRec && vRec.available ? '<button type="button" class="secondary-btn" id="a-coach-apply-c">영상 탭에 이 밝기 적용</button>' : '') +
+        (videoRec && videoRec.available ? '<button type="button" class="secondary-btn" id="a-coach-apply-c">영상 탭에 이 밝기 적용</button>' : '') +
       '</div>';
 
     requestAnimationFrame(function () { syncSegThumb($('coach-mode-bar')); });
 
-    // Sync simple controls
+    // Sync simple controls & custom pickers
     $('coach-goal-val').textContent = c.goal === 'auto' ? '자동' : (c.goal === 'portrait' ? '인물' : '풍경');
     $('coach-filter-val').textContent = filterHumanLabel(c.filterStops);
     document.querySelectorAll('#a-coach-goal-chips .chip').forEach(function (b) {
@@ -778,13 +1102,9 @@
     document.querySelectorAll('#a-coach-vfps-chips .chip').forEach(function (b) {
       b.classList.toggle('active', Number(b.getAttribute('data-vfps')) === c.videoFps);
     });
+    syncPickerTriggers();
 
-    // Histogram & detailed info drawer
-    var px = c.pixels;
-    var barsHtml = (px.bins16 || []).map(function (h, idx) {
-      var cls = idx >= 13 ? 'is-hi' : (idx <= 2 ? 'is-lo' : '');
-      return '<span class="hist-bar ' + cls + '" style="height:' + Math.max(4, h) + '%"></span>';
-    }).join('');
+    // Histogram & EXIF drawer
     var exifTags = [];
     if (ex) {
       if (ex.model) exifTags.push(ex.model);
@@ -796,24 +1116,34 @@
       if (ex.meteringLabel) exifTags.push(ex.meteringLabel);
       if (ex.whiteBalanceLabel) exifTags.push(ex.whiteBalanceLabel);
     }
-    var issueHtml = (rec.issues || []).map(function (i) { return '<p>• ' + esc(i.message) + '</p>'; }).join('');
+    var issueHtml = exifIssues.map(function (msg) { return '<p>• ' + esc(msg) + '</p>'; }).join('');
 
-    $('coach-hist-body').innerHTML =
-      '<div class="hist-bars" aria-label="밝기 히스토그램">' + barsHtml + '</div>' +
-      '<div class="ans-metrics">' +
-        '<div><div class="ans-metric-k">하이라이트 날림</div><div class="ans-metric-v">' + px.highlightClipPct.toFixed(1) + '%</div></div>' +
-        '<div><div class="ans-metric-k">암부 뭉개짐</div><div class="ans-metric-v">' + px.shadowCrushPct.toFixed(1) + '%</div></div>' +
-        '<div><div class="ans-metric-k">추정 명암차</div><div class="ans-metric-v">+' + px.estimatedStopDiff.toFixed(1) + '스톱</div></div>' +
-      '</div>' +
-      (exifTags.length ? '<div class="exif-tags">' + exifTags.map(function (t) { return '<span class="exif-tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '') +
-      (issueHtml ? '<div class="details-copy">' + issueHtml + '</div>' : '') +
-      '<button type="button" class="secondary-btn" id="a-coach-apply-dr">역광 탭에 명암차 (+' + px.estimatedStopDiff.toFixed(1) + '스톱) 적용</button>';
+    if (c.exifOnly || !px) {
+      $('coach-hist-body').innerHTML =
+        '<div class="coach-info-note">이 브라우저는 HEIC 이미지를 직접 디코딩하지 않아 EXIF 노출값 기준으로 분석했습니다. 아이폰 Safari에서는 픽셀 히스토그램과 룩 수치까지 함께 분석됩니다.</div>' +
+        (exifTags.length ? '<div class="exif-tags">' + exifTags.map(function (t) { return '<span class="exif-tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '') +
+        (issueHtml ? '<div class="details-copy">' + issueHtml + '</div>' : '');
+    } else {
+      var barsHtml = (px.bins16 || []).map(function (h, idx) {
+        var cls = idx >= 13 ? 'is-hi' : (idx <= 2 ? 'is-lo' : '');
+        return '<span class="hist-bar ' + cls + '" style="height:' + Math.max(4, h) + '%"></span>';
+      }).join('');
+      $('coach-hist-body').innerHTML =
+        '<div class="hist-bars" aria-label="밝기 히스토그램">' + barsHtml + '</div>' +
+        '<div class="ans-metrics">' +
+          '<div><div class="ans-metric-k">하이라이트 날림</div><div class="ans-metric-v">' + px.highlightClipPct.toFixed(1) + '%</div></div>' +
+          '<div><div class="ans-metric-k">암부 뭉개짐</div><div class="ans-metric-v">' + px.shadowCrushPct.toFixed(1) + '%</div></div>' +
+          '<div><div class="ans-metric-k">추정 명암차</div><div class="ans-metric-v">+' + px.estimatedStopDiff.toFixed(1) + '스톱</div></div>' +
+        '</div>' +
+        (exifTags.length ? '<div class="exif-tags">' + exifTags.map(function (t) { return '<span class="exif-tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '') +
+        (issueHtml ? '<div class="details-copy">' + issueHtml + '</div>' : '') +
+        '<button type="button" class="secondary-btn" id="a-coach-apply-dr">역광 탭에 명암차 (+' + px.estimatedStopDiff.toFixed(1) + '스톱) 적용</button>';
+    }
 
-    // Bind handoff buttons inside freshly rendered coach cards
     var applyC = $('a-coach-apply-c');
-    if (applyC && rec.measuredSceneEv !== null) {
+    if (applyC && measuredSceneEv !== null) {
       applyC.onclick = function () {
-        state.video.ev = Math.max(0, Math.min(17, Math.round(rec.measuredSceneEv * 2) / 2));
+        state.video.ev = Math.max(0, Math.min(17, Math.round(measuredSceneEv * 2) / 2));
         state.video.profile = c.videoProfile;
         state.video.fps = c.videoFps;
         state.setupMode = 'video';
@@ -823,7 +1153,7 @@
       };
     }
     var applyDr = $('a-coach-apply-dr');
-    if (applyDr) {
+    if (applyDr && px) {
       applyDr.onclick = function () {
         state.backlight.diff = px.estimatedStopDiff;
         state.setupMode = 'backlight';
@@ -876,6 +1206,7 @@
         try { URL.revokeObjectURL(state.coach.previewUrl); } catch (e) {}
       }
       state.coach.loaded = false;
+      state.coach.exifOnly = false;
       state.coach.previewUrl = '';
       renderCoachView();
     }
@@ -894,12 +1225,13 @@
 
     var nameLower = (file.name || '').toLowerCase();
     var isArwExt = nameLower.endsWith('.arw') || nameLower.endsWith('.dng');
-    // For huge RAW files, reading first 4MB is enough for TIFF EXIF + embedded Sony JPEG preview!
-    var sliceSize = isArwExt ? Math.min(file.size, 4 * 1024 * 1024) : Math.min(file.size, 2 * 1024 * 1024);
+    var isHeicExt = nameLower.endsWith('.heic') || nameLower.endsWith('.heif');
+    var sliceSize = isArwExt
+      ? Math.min(file.size, 4 * 1024 * 1024)
+      : (isHeicExt ? Math.min(file.size, 16 * 1024 * 1024) : Math.min(file.size, 2 * 1024 * 1024));
 
     file.slice(0, sliceSize).arrayBuffer().then(function (ab) {
       var container = Calc.parsePhotoContainer(ab);
-      // Fallback compatibility check
       var exif = container.format === 'jpeg' ? Calc.parseJpegExif(ab) : container.exif;
       var imageBlob = file;
       var fmt = container.format;
@@ -923,21 +1255,46 @@
           try { URL.revokeObjectURL(state.coach.previewUrl); } catch (e) {}
         }
         state.coach.loaded = true;
-        state.coach.format = fmt === 'arw' ? 'arw' : 'jpeg';
+        state.coach.exifOnly = false;
+        state.coach.format = fmt === 'arw' ? 'arw' : (fmt === 'heic' ? 'heic' : 'jpeg');
         state.coach.filename = file.name || '사진';
         state.coach.previewUrl = decoded.url;
         state.coach.exif = exif;
         state.coach.pixels = decoded.pixels;
         $('a-coach-preview').src = decoded.url;
         renderCoachView();
-        showToast((fmt === 'arw' ? 'ARW 원본' : 'JPG') + ' 분석 완료');
+        var toastLabel = fmt === 'arw' ? 'ARW 원본' : (fmt === 'heic' ? 'HEIC 사진' : 'JPG');
+        showToast(toastLabel + ' 분석 완료');
+      }).catch(function (decodeErr) {
+        if (container.format === 'heic') {
+          if (exif && exif.found) {
+            if (state.coach.previewUrl) {
+              try { URL.revokeObjectURL(state.coach.previewUrl); } catch (e) {}
+            }
+            state.coach.loaded = true;
+            state.coach.exifOnly = true;
+            state.coach.format = 'heic';
+            state.coach.filename = file.name || '사진.HEIC';
+            state.coach.previewUrl = '';
+            state.coach.exif = exif;
+            state.coach.pixels = null;
+            $('a-coach-preview').removeAttribute('src');
+            renderCoachView();
+            showToast('HEIC EXIF 분석 완료');
+            return;
+          }
+          throw new Error('HEIC_UNSUPPORTED_BROWSER');
+        }
+        throw decodeErr;
       });
     }).catch(function (err) {
       var code = err && err.message ? err.message : '';
       if (code === 'ARW_NO_PREVIEW') {
-        showCoachUploadError('이 RAW 파일에서 내장 미리보기를 찾지 못했습니다. 소니 .ARW 원본이나 .JPG 사진을 선택해 주세요.');
+        showCoachUploadError('이 RAW 파일에서 내장 미리보기를 찾지 못했습니다. 소니 .ARW 원본이나 .JPG/.HEIC 사진을 선택해 주세요.');
+      } else if (code === 'HEIC_UNSUPPORTED_BROWSER') {
+        showCoachUploadError('이 브라우저는 HEIC 이미지를 직접 열 수 없습니다. 아이폰 Safari에서 열거나 JPG/ARW 파일을 선택해 주세요.');
       } else {
-        showCoachUploadError('지원하지 않는 형식입니다. 소니 RAW(.ARW) 또는 JPG/PNG 사진을 선택해 주세요.');
+        showCoachUploadError('지원하지 않는 형식입니다. 소니 .ARW · 아이폰 .HEIC · .JPG 사진을 선택해 주세요.');
       }
     });
   }
@@ -1018,6 +1375,9 @@
       ? ('CPL 최적: ' + cpl1Dir + ' · ' + cpl2Dir)
       : (res.phase === 'night' ? '야간 · 해가 진 시각' : '블루아워 · 부드러운 하늘');
     var tip = res.facing ? res.facing.label : res.cplNote;
+    if (su.compassActive && (su.headingDeg === null || (typeof su.compassAccuracy === 'number' && su.compassAccuracy < 0))) {
+      tip = '나침반 보정 중 (폰을 8자로 천천히 돌려 주세요)';
+    }
 
     var elevDeg = res.position ? res.position.elevationDeg : 0;
     var card = $('a-sun-result');
@@ -1037,6 +1397,7 @@
         '</div>' +
       '</div>' +
       '<div class="ans-tip">' + esc(tip) + '</div>';
+    syncPickerTriggers();
 
     var sticky = $('a-sun-sticky');
     if (sticky) {
@@ -1055,8 +1416,13 @@
       window.removeEventListener('deviceorientation', compassListener, true);
       compassListener = null;
     }
+    if (compassAbsListener) {
+      window.removeEventListener('deviceorientationabsolute', compassAbsListener, true);
+      compassAbsListener = null;
+    }
     state.sun.compassActive = false;
     state.sun.headingDeg = null;
+    state.sun.compassAccuracy = null;
   }
 
   function toggleCompass() {
@@ -1065,26 +1431,50 @@
       renderSunView();
       return;
     }
-    function startListening() {
-      compassListener = function (ev) {
-        var h = typeof ev.webkitCompassHeading === 'number'
-          ? ev.webkitCompassHeading
-          : (typeof ev.alpha === 'number' ? (360 - ev.alpha) % 360 : null);
-        if (h !== null && isFinite(h)) {
-          state.sun.headingDeg = h;
+
+    function onOrientation(ev) {
+      var raw = null;
+      if (typeof ev.webkitCompassHeading === 'number' && isFinite(ev.webkitCompassHeading)) {
+        state.sun.compassAccuracy = typeof ev.webkitCompassAccuracy === 'number' ? ev.webkitCompassAccuracy : null;
+        if (state.sun.compassAccuracy !== null && state.sun.compassAccuracy < 0) {
+          state.sun.headingDeg = null;
           if (state.view === 'tools') renderSunView();
+          return;
         }
-      };
+        raw = ev.webkitCompassHeading;
+      } else if (ev.absolute === true && typeof ev.alpha === 'number' && isFinite(ev.alpha)) {
+        raw = (360 - ev.alpha) % 360;
+      } else if (typeof ev.alpha === 'number' && isFinite(ev.alpha)) {
+        raw = (360 - ev.alpha) % 360;
+      }
+      if (raw !== null) {
+        var screenAngle = (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number')
+          ? window.screen.orientation.angle
+          : (typeof window.orientation === 'number' ? window.orientation : 0);
+        state.sun.headingDeg = (raw + screenAngle + 360) % 360;
+        if (state.view === 'tools') renderSunView();
+      }
+    }
+
+    function startListening() {
+      stopCompass();
+      compassListener = onOrientation;
+      compassAbsListener = onOrientation;
       window.addEventListener('deviceorientation', compassListener, true);
+      window.addEventListener('deviceorientationabsolute', compassAbsListener, true);
       state.sun.compassActive = true;
       renderSunView();
       showToast('실시간 나침반 켜짐');
     }
+
+    // Call requestPermission synchronously inside tap handler for iOS Safari 13+
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
       DeviceOrientationEvent.requestPermission().then(function (r) {
         if (r === 'granted') startListening();
-        else showToast('나침반 권한이 거부되었습니다');
-      }).catch(function () { showToast('이 기기에서 나침반을 열 수 없습니다'); });
+        else showToast('Safari 설정에서 방향 접근을 허용해 주세요');
+      }).catch(function () {
+        showToast('HTTPS 환경에서 나침반 권한을 허용해 주세요');
+      });
     } else if ('DeviceOrientationEvent' in window) {
       startListening();
     } else {
@@ -1121,6 +1511,7 @@
       state.calc.iso = snappedI;
       isoSel.value = String(snappedI);
     }
+    syncPickerTriggers();
   }
 
   function renderCalcTool() {
@@ -1176,6 +1567,7 @@
     $('d-fov-result').innerHTML =
       '<div class="mini-answer-main">가로 ' + fovRes.widthM.toFixed(2) + 'm · 세로 ' + fovRes.heightM.toFixed(2) + 'm</div>' +
       '<div class="mini-answer-sub">화각 ' + fovRes.hDeg.toFixed(1) + '° × ' + fovRes.vDeg.toFixed(1) + '° (환산 ' + fovRes.equivFocalMm.toFixed(0) + 'mm)</div>';
+    syncPickerTriggers();
   }
 
   function renderGearSpec() {
@@ -1284,6 +1676,7 @@
     }
 
     syncDExpModeOptions();
+    syncPickerTriggers();
   }
 
   function bindNumericFocusGuards() {
@@ -1313,6 +1706,29 @@
     });
 
     $('btn-reset-tab').addEventListener('click', resetCurrentTab);
+    $('btn-outdoor-mode').addEventListener('click', function () {
+      applyOutdoorMode(!document.documentElement.classList.contains('is-outdoor'));
+    });
+
+    $('btn-onboard-close').addEventListener('click', dismissOnboarding);
+    $('btn-onboard-done').addEventListener('click', dismissOnboarding);
+    $('btn-open-guide').addEventListener('click', function () {
+      openGuideSheet($('btn-open-guide'));
+    });
+
+    $('sheet-close').addEventListener('click', closeSheet);
+    $('app-sheet-backdrop').addEventListener('click', closeSheet);
+
+    document.addEventListener('click', function (e) {
+      var pk = e.target.closest('.picker-trigger[data-picker-for]');
+      if (!pk) return;
+      openSelectPicker(
+        pk.getAttribute('data-picker-for'),
+        pk.getAttribute('data-picker-title'),
+        pk.getAttribute('data-picker-layout'),
+        pk
+      );
+    });
 
     $('toast-undo').addEventListener('click', function () {
       if (typeof toastUndoFn === 'function') toastUndoFn();
@@ -1437,7 +1853,9 @@
     });
 
     // Quick Presets & User Presets
-    $('btn-save-preset').addEventListener('click', saveCurrentPreset);
+    $('btn-save-preset').addEventListener('click', function () {
+      openPresetEditorSheet(null, $('btn-save-preset'));
+    });
     $('quick-preset-grid').addEventListener('click', function (e) {
       var b = e.target.closest('.preset-btn');
       if (!b) return;
@@ -1460,8 +1878,15 @@
           Object.assign(state[found.mode], patch);
           setSetupMode(found.mode);
           window.scrollTo({ top: 0, behavior: 'smooth' });
-          showToast('저장한 프리셋 불러옴');
+          showToast((found.name || found.label) + ' 불러옴');
         }
+        return;
+      }
+      var editBtn = e.target.closest('[data-up-edit]');
+      if (editBtn) {
+        var eid = editBtn.getAttribute('data-up-edit');
+        var target = loadUserPresets().filter(function (x) { return x.id === eid; })[0];
+        if (target) openPresetEditorSheet(target, editBtn);
         return;
       }
       var delBtn = e.target.closest('[data-up-del]');
@@ -1680,6 +2105,8 @@
 
   function init() {
     populateDynamicSelects();
+    initOutdoorMode();
+    initOnboarding();
     bindNumericFocusGuards();
     wireEvents();
     setView('setup');
