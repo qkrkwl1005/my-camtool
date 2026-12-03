@@ -227,3 +227,21 @@
   - 하드웨어 계기판 디테일 (`19/20`): 뷰파인더 코너 레티클(`┌ ┐ └ ┘`), `5°/30°/90°` 나침반 베젤(`viewBox 0 0 252 228`), 히스토그램 4분위 가이드, 심도 거리바 `10%` 눈금 (`-1`: D/E 탭 별도 PNG 육안 캡처 생략, 수치 계측으로 대체)
 - **검수 후 추가 반영**: 홈 상단 `.deck-status`를 오프라인 초록 탈리 점으로 축소해 375px에서 `ILCE-7CM2 · 35-100 F/2.8 · H&Y VND3-32` 잘림(`clipPx=0`) 완전 해소, `manifest.webmanifest` 색상 `#0b0e13`→`#09090b` 통일
 - **Tests**: 289 passed / 0 failed (`node tests.js`)
+
+## Round 5 — score 99/100 (Non-AI iOS Glass & One-Handed UX Craft: 98/100) · v9
+- **설계 근거 (Antigravity Neon ↔ Claude Opus 5.5 2라운드 교차 토론 합의안 + Claude Opus 구현 + Neon 실브라우저 마감)**:
+- **RUBRIC.md 채점 (99/100)**:
+  - Correct math: 30/30 — `calc.js` 무변경, `289/289` 통과
+  - Gear accuracy: 15/15 — `gear.json` 100% 일치(`DEFAULT_GEAR`), 필수 안전 경고(`VND 부족`·`회절`·`최소초점거리`·`35mm CPL/VND X자 얼룩`·`하이라이트 날림`) 모두 인라인 유지
+  - Usefulness on set: 19/20 — `#home-last-used` 최근 사용 1탭 복원, 홈 1화면 내 완결(하단 캡슐 위 `59px` 여백), 중복 `<select>`를 현재값 표시 `fine-drawer`로 수납, 1줄 가로 스크롤 칩, 코치 업로드 최상단, `"왜 이렇게 나오나요?"` 접이식 상태 유지, `375×812` 전 탭 `overlapPx=0`·`stickyClipPx=0`·`minBtnH>=44` (`-1`: 실기기 아이폰 Safari 물리 센서/직사광 미측정)
+  - Code quality: 15/15 — `strip.scrollTo` 수평 자동 중앙정렬(페이지 세로 점프 방지), `why-drawer` 열림 상태 유지, `sw.js` `my-camtool-v9` 동기화
+  - PWA / offline: 10/10 — `#0A0A0C` 매니페스트·메타 통일, `@supports` + `prefers-contrast: more`(.94) 글래스 폴백, `env(safe-area-inset-bottom)` 반영, 외부 CDN `0건`
+  - Privacy / originality: 10/10 — 100% 오프라인 동작, 외부 전송·트래커 없음
+- **Non-AI iOS Glass & One-Handed UX Craft 채점 (98/100)**:
+  - 중첩 박스·AI/개발자 장식 제거 (`20/20`): 4중 테두리·`.deck-plate`·`STILL·01`·`1 TAP`·코너 레티클·`[!]`/`[i]`·홈 중복 A–E 목록 모두 제거, 최대 1겹 서페이스 + 헤어라인 구분선
+  - iOS Liquid Glass 적용 (`19/20`): 떠 있는 크롬(분리형 하단 5탭 글래스 캡슐, 스크롤 시 등장하는 상단 글래스 요약 바, 상단 글래스 헤더)에만 `blur(20~22px) saturate(160~180%)` + `0.5px` 상단 반사선 적용, 글래스 위 글래스 금지 (`-1`: 실기기 iOS GPU/배터리 거동은 WebKit 규격 및 Chromium GPU 렌더 기반 추정)
+  - 조작 간편성·중복 입력 제거 (`20/20`): 답 먼저 표시 + 해설 `"왜?"` 수납, 1줄 가로 스크롤 칩(양측 페이드) + live 현재값 `fine-drawer`, 코치 최상단 CTA, 1탭 A/C 전달
+  - 375×812 실화면 무결점 (`20/20`): `#view-home` 상단~하단 독 여백 `59px`, `scrollY=0`에서 sticky 투명(`opacity:0`), `scrollY=280`에서 `top=58`·`overlapPx=0`·`stickyClipPx=0`, 전 탭 `overflowPx=0`, `.coach-handoff-row` 1줄(`144×46`)
+  - 타이포·색상·가독성 (`19/20`): `#0A0A0C` OLED 캔버스 + `#F5F5F7` 수치 + Apple Camera Gold `#FFD60A`, 11px 하단 라벨·고대비 푸터 (`-1`: C탭 `"왜?"` 안 설명 1줄이 상단 부족 요약 문구와 일부 중복)
+- **실브라우저 검증 후 직접 수정**: `home-resume.png` 하단 `.offline-note`가 플로팅 캡슐 상단에 걸치던 간격을 `style.css`에서 약 42px 축소 조정해 `#home-last-used` 포함 상태에서 `59px` 여유 공간 확보 및 재검증 완료
+- **Tests**: 289 passed / 0 failed (`node tests.js`)

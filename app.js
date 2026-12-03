@@ -191,16 +191,248 @@
     }).join('') + '</div>';
   }
 
+  // Safety-critical lines (error / warn) stay inline; 'info' prose moves into the why-drawer.
+  function criticalWarnings(warnings) {
+    return renderWarnings((warnings || []).filter(function (w) { return w.level !== 'info'; }));
+  }
+
+  function infoWarnings(warnings) {
+    return renderWarnings((warnings || []).filter(function (w) { return w.level === 'info'; }));
+  }
+
+  // Collapsible "왜?" drawer. Keeps its open state across live re-renders of the same card.
+  function whyDrawerHtml(cardId, inner) {
+    if (!inner) return '';
+    var card = $(cardId);
+    var prev = card ? card.querySelector('details.why-drawer') : null;
+    return '<details class="why-drawer"' + (prev && prev.open ? ' open' : '') + '>' +
+      '<summary>왜 이렇게 나오나요? · 상세</summary>' +
+      '<div class="why-body">' + inner + '</div>' +
+    '</details>';
+  }
+
   function setSticky(id, statusCls, headline, sub) {
     var el = $(id);
     if (!el) return;
-    el.className = 'sticky-answer ' + statusCls;
+    el.className = 'sticky-answer ' + statusCls + (stickyStuck ? ' is-stuck' : '');
     el.innerHTML =
       '<div class="sticky-main">' +
         '<span class="sticky-dot" aria-hidden="true"></span>' +
         '<span class="sticky-text">' + esc(headline) + '</span>' +
       '</div>' +
       (sub ? '<span class="sticky-sub">' + esc(sub) + '</span>' : '');
+    if (id === activeStickyId()) recordLastUsed();
+  }
+
+  // ---------- Floating glass readout: reveal only after scrolling past the hero ----------
+  var STICKY_REVEAL_Y = 100;
+  var stickyStuck = false;
+  var stickyRafPending = false;
+
+  function updateStickyStuck(force) {
+    var stuck = (window.scrollY || window.pageYOffset || 0) > STICKY_REVEAL_Y;
+    if (!force && stuck === stickyStuck) return;
+    stickyStuck = stuck;
+    var bars = document.querySelectorAll('.sticky-answer');
+    for (var i = 0; i < bars.length; i++) {
+      bars[i].classList.toggle('is-stuck', stuck);
+    }
+  }
+
+  function onScrollReveal() {
+    if (stickyRafPending) return;
+    stickyRafPending = true;
+    window.requestAnimationFrame(function () {
+      stickyRafPending = false;
+      updateStickyStuck(false);
+    });
+  }
+
+  // ---------- 최근 사용 (1-tap resume) ----------
+  var LAST_USED_KEY = 'myCamtoolLastUsed';
+  var RESUME_SUBS = { 'tab-a': ['dr', 'sun', 'coach'], 'tab-d': ['exp', 'dof', 'fov'] };
+  var STICKY_IDS = {
+    'tab-a': { dr: 'a-sticky', sun: 'a-sun-sticky', coach: 'a-coach-sticky' },
+    'tab-b': 'b-sticky',
+    'tab-c': 'c-sticky',
+    'tab-d': { exp: 'd-exp-sticky', dof: 'd-dof-sticky', fov: 'd-fov-sticky' }
+  };
+  var VIEW_LABELS = {
+    'tab-a': { dr: '하늘 vs 인물 DR', sun: '태양 · 골든아워 · CPL', coach: '사진 분석 코치' },
+    'tab-b': '인물 + 배경 둘 다 선명',
+    'tab-c': '영상 24p · ND · ISO',
+    'tab-d': { exp: '노출 · EV 계산', dof: '심도 계산', fov: '화각 계산' },
+    'tab-e': '내 장비 스펙'
+  };
+  var VIEW_ICONS = {
+    'tab-a': { dr: 'dr', sun: 'sun', coach: 'frame' },
+    'tab-b': 'focus',
+    'tab-c': 'cine',
+    'tab-d': 'meter',
+    'tab-e': 'lens'
+  };
+
+  function currentSub(view) {
+    if (view === 'tab-a') return state.tabA.sub;
+    if (view === 'tab-d') return state.tabD.sub;
+    return '';
+  }
+
+  function pickBySub(map, view, sub) {
+    var v = map[view];
+    if (v && typeof v === 'object') return v[sub] || '';
+    return v || '';
+  }
+
+  function activeStickyId() {
+    if (!state || state.view === 'home') return '';
+    return pickBySub(STICKY_IDS, state.view, currentSub(state.view));
+  }
+
+  function isValidResume(view, sub) {
+    if (VALID_VIEWS.indexOf(view) === -1 || view === 'home') return false;
+    if (RESUME_SUBS[view]) return RESUME_SUBS[view].indexOf(sub) !== -1;
+    return true;
+  }
+
+  function recordLastUsed(labelOverride) {
+    if (!state || state.view === 'home') return;
+    var view = state.view;
+    var sub = currentSub(view);
+    var summary = '';
+    var stickyEl = $(pickBySub(STICKY_IDS, view, sub));
+    if (stickyEl) {
+      var t = stickyEl.querySelector('.sticky-text');
+      var st = stickyEl.querySelector('.sticky-sub');
+      summary = (t ? t.textContent : '') + (st && st.textContent ? ' · ' + st.textContent : '');
+    } else if (view === 'tab-e') {
+      summary = GEAR.camera.name + ' · ' + GEAR.lens.name;
+    }
+    var prev = readLastUsed();
+    var label = labelOverride ||
+      ((prev && prev.view === view && prev.sub === sub && prev.preset) ? prev.label : pickBySub(VIEW_LABELS, view, sub));
+    var entry = {
+      view: view,
+      sub: sub,
+      summary: summary,
+      label: label,
+      preset: !!(labelOverride || (prev && prev.view === view && prev.sub === sub && prev.preset)),
+      ts: Date.now()
+    };
+    try {
+      window.localStorage.setItem(LAST_USED_KEY, JSON.stringify(entry));
+    } catch (e) {
+      // Ignore storage quota or private mode errors
+    }
+  }
+
+  function readLastUsed() {
+    try {
+      var raw = window.localStorage.getItem(LAST_USED_KEY);
+      if (!raw) return null;
+      var obj = JSON.parse(raw);
+      if (!obj || typeof obj !== 'object') return null;
+      if (!isValidResume(obj.view, obj.sub || '')) return null;
+      return obj;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function timeAgoKo(ts) {
+    var diff = Date.now() - Number(ts || 0);
+    if (!isFinite(diff) || diff < 0) return '';
+    var min = Math.floor(diff / 60000);
+    if (min < 1) return '방금';
+    if (min < 60) return min + '분 전';
+    var hr = Math.floor(min / 60);
+    if (hr < 24) return hr + '시간 전';
+    return Math.floor(hr / 24) + '일 전';
+  }
+
+  function renderHomeLastUsed() {
+    var wrap = $('home-last-used');
+    if (!wrap) return;
+    var lu = readLastUsed();
+    if (!lu) {
+      wrap.hidden = true;
+      wrap.innerHTML = '';
+      return;
+    }
+    var sub = lu.sub || '';
+    var summary = String(lu.summary || '');
+    if (lu.view === 'tab-a' && sub === 'coach' && !lastCoachPhoto) {
+      summary = '사진을 다시 불러와 분석하세요';
+    }
+    var when = timeAgoKo(lu.ts);
+    wrap.hidden = false;
+    wrap.innerHTML =
+      '<button type="button" class="resume-card" data-resume-view="' + esc(lu.view) + '" data-resume-sub="' + esc(sub) + '">' +
+        '<span class="resume-ico">' + ico(pickBySub(VIEW_ICONS, lu.view, sub) || 'grid') + '</span>' +
+        '<span class="resume-body">' +
+          '<span class="resume-kicker">최근 사용' + (when ? ' · ' + esc(when) : '') + '</span>' +
+          '<strong class="resume-title">' + esc(lu.label || pickBySub(VIEW_LABELS, lu.view, sub)) + '</strong>' +
+          (summary ? '<span class="resume-sum">' + esc(summary) + '</span>' : '') +
+        '</span>' +
+        '<span class="resume-go">이어서' + ico('chev', 'ico-sm') + '</span>' +
+      '</button>';
+  }
+
+  // ---------- 1-row chip strips: edge fade + keep the active chip in view ----------
+  function updateStripFade(strip) {
+    var max = strip.scrollWidth - strip.clientWidth;
+    var scrollable = strip.clientWidth > 0 && max > 1;
+    strip.classList.toggle('fade-r', scrollable && strip.scrollLeft < max - 2);
+    strip.classList.toggle('fade-l', scrollable && strip.scrollLeft > 2);
+  }
+
+  function centerActiveChip(strip, smooth) {
+    var chip = strip.querySelector('.chip.active');
+    if (!chip || strip.clientWidth === 0 || strip.scrollWidth <= strip.clientWidth + 1) return;
+    var sr = strip.getBoundingClientRect();
+    var cr = chip.getBoundingClientRect();
+    var left = strip.scrollLeft + (cr.left + cr.width / 2) - (sr.left + sr.width / 2);
+    if (typeof strip.scrollTo === 'function') {
+      strip.scrollTo({ left: left, behavior: smooth ? 'smooth' : 'auto' });
+    } else {
+      strip.scrollLeft = left;
+    }
+  }
+
+  function refreshStrips(smooth) {
+    var strips = document.querySelectorAll('.view.active .chip-wrap');
+    for (var i = 0; i < strips.length; i++) {
+      if (strips[i].offsetParent === null) continue;
+      centerActiveChip(strips[i], smooth);
+      updateStripFade(strips[i]);
+    }
+  }
+
+  function initChipStrips() {
+    var strips = document.querySelectorAll('.chip-wrap');
+    for (var i = 0; i < strips.length; i++) {
+      strips[i].addEventListener('scroll', function () { updateStripFade(this); }, { passive: true });
+    }
+    // Runs after each strip's own click handler (bubbling), so the new .active chip is already set.
+    document.addEventListener('click', function (ev) {
+      var chip = ev.target.closest('.chip-wrap .chip');
+      if (!chip) return;
+      var strip = chip.parentNode;
+      window.requestAnimationFrame(function () {
+        centerActiveChip(strip, true);
+        updateStripFade(strip);
+      });
+    });
+    window.addEventListener('resize', function () { refreshStrips(false); });
+  }
+
+  function tzLabel(tzMin) {
+    var m = Math.round(Number(tzMin) || 0);
+    var sign = m < 0 ? '−' : '+';
+    var abs = Math.abs(m);
+    var h = Math.floor(abs / 60);
+    var mm = abs % 60;
+    return 'UTC' + sign + h + (mm ? ':' + (mm < 10 ? '0' : '') + mm : '');
   }
 
   function setView(viewId) {
@@ -223,6 +455,13 @@
     if (headerEl) headerEl.classList.toggle('is-tab-view', safeView !== 'home');
     if (safeView !== 'tab-a') stopCompass();
     window.scrollTo(0, 0);
+    updateStickyStuck(true);
+    if (safeView === 'home') {
+      renderHomeLastUsed();
+    } else {
+      recordLastUsed();
+      refreshStrips(false);
+    }
   }
 
   function stopCompass() {
@@ -410,14 +649,10 @@
     var coc15Chip = $('b-coc-chips').querySelector('[data-val="0.015"]');
     if (coc15Chip) coc15Chip.textContent = '0.015mm (' + Calc.cameraMegapixels(GEAR) + 'MP 확대)';
 
-    $('home-preset-grid').innerHTML = Calc.HOME_PRESETS.map(function (p, idx) {
+    $('home-preset-grid').innerHTML = Calc.HOME_PRESETS.map(function (p) {
       var isVideo = p.media !== 'photo';
-      var code = (isVideo ? 'CINE' : 'STILL') + ' · ' + (idx + 1 < 10 ? '0' : '') + (idx + 1);
-      return '<button type="button" class="preset-card ' + (isVideo ? 'is-video' : 'is-photo') + '" data-preset-id="' + esc(p.id) + '" aria-label="' + esc(p.mediaLabel + ' 프리셋 ' + (idx + 1) + ': ' + p.title) + '">' +
-        '<span class="preset-head" aria-hidden="true">' +
-          '<span class="preset-code">' + code + '</span>' +
-          '<span class="preset-cat">' + esc(p.category) + '</span>' +
-        '</span>' +
+      return '<button type="button" class="preset-card ' + (isVideo ? 'is-video' : 'is-photo') + '" data-preset-id="' + esc(p.id) + '" aria-label="' + esc(p.mediaLabel + ' · ' + p.title + ' · ' + p.desc) + '">' +
+        '<span class="preset-tag" aria-hidden="true">' + esc(p.mediaLabel) + '</span>' +
         '<strong class="preset-title">' + esc(p.title).replace(/-/g, '\u2011') + '</strong>' +
         '<span class="preset-desc">' + esc(p.desc) + '</span>' +
       '</button>';
@@ -474,6 +709,8 @@
       return '<button type="button" class="chip" data-city-id="' + esc(c.id) + '">' + esc(c.name) + '</button>';
     }).join('');
 
+    $('a-sun-city-count').textContent = String(Calc.TRAVEL_CITIES.length);
+    $('a-coach-look-count').textContent = String(Calc.CREATIVE_LOOKS.length);
     $('a-sun-city-select').innerHTML = Calc.TRAVEL_CITIES.map(function (c) {
       return '<option value="' + esc(c.id) + '">' + esc(c.name) + ' (' + esc(c.tzNote) + ')</option>';
     }).join('') +
@@ -620,6 +857,7 @@
       lookBtns[li].classList.toggle('active', lookBtns[li].getAttribute('data-look') === s.coachLook);
     }
     $('a-coach-look-select').value = s.coachLook;
+    $('a-coach-look-fine-val').textContent = s.coachLook;
 
     var vpBtns = $('a-coach-vprof-group').querySelectorAll('.seg-btn');
     for (var vi = 0; vi < vpBtns.length; vi++) {
@@ -633,11 +871,10 @@
     var card = $('a-coach-result');
     if (!lastCoachPhoto || !lastCoachPhoto.pixels || !lastCoachPhoto.pixels.valid) {
       setSticky('a-coach-sticky', 'status-ok', '사진 1장 넣고 분석', s.coachLook + ' · ' + s.coachVideoFps + 'p');
-      card.className = 'result-card status-ok';
+      card.className = 'result-card is-idle';
       card.innerHTML =
-        '<span class="status-tag tag-info">a7C II EXIF + 픽셀 동시 분석</span>' +
-        '<h2 class="result-headline">a7C II로 찍은 사진 1장을 불러오세요</h2>' +
-        '<p class="result-why">Creators\' App으로 폰에 옮긴 JPEG 사진을 넣으면 EXIF(조리개·셔터·ISO·초점거리)와 밝기·색감 분포를 100% 오프라인으로 분석해 사진·크리에이티브 룩·24p VND 영상 세팅을 한 번에 추천합니다.</p>';
+        '<p class="idle-line"><strong>사진 1장 → 사진 · 룩 · 24p VND 세팅</strong>' +
+        '<span>EXIF와 밝기 분포를 기기 안에서만 분석합니다.</span></p>';
       return;
     }
 
@@ -697,14 +934,14 @@
     var photoSecHtml = '<div class="coach-section">' +
       '<h3 class="coach-section-title">' + ico('frame') + '최고 사진 세팅 추천</h3>';
     if (rec.photoRec.available) {
-      photoSecHtml += '<div class="metric-grid cols-3" style="margin-top:6px">' +
+      photoSecHtml += '<div class="metric-grid cols-3">' +
         '<div class="metric-box"><span class="metric-label">조리개</span><span class="metric-val">' + fmtF(rec.photoRec.fNumber) + '</span><span class="metric-sub">' + esc(s.coachGoal === 'landscape' ? '선예도 구간' : (s.coachGoal === 'portrait' ? '인물 배경흐림' : '장면 맞춤')) + '</span></div>' +
         '<div class="metric-box"><span class="metric-label">셔터 속도</span><span class="metric-val">' + esc(rec.photoRec.shutter.label) + '</span><span class="metric-sub">' + esc(rec.photoRec.shutterModeNote) + '</span></div>' +
         '<div class="metric-box"><span class="metric-label">ISO</span><span class="metric-val">' + rec.photoRec.iso + '</span><span class="metric-sub">' + (rec.photoRec.iso === GEAR.camera.iso_photo.native[0] ? '최저 화질' : '노이즈 균형') + '</span></div>' +
       '</div>';
     }
     photoSecHtml +=
-      '<ul class="setting-list" style="margin-top:8px">' +
+      '<ul class="setting-list">' +
         '<li class="setting-item"><div class="setting-key">측광 · 노출 보정</div><div class="setting-val">' + esc(rec.photoRec.meteringAdvice) + ' · ' + esc(rec.photoRec.evCompAdvice) + '</div></li>' +
         (rec.photoRec.cplTip ? '<li class="setting-item"><div class="setting-key">CPL 활용 팁</div><div class="setting-val">' + esc(rec.photoRec.cplTip) + '</div></li>' : '') +
       '</ul>' +
@@ -721,14 +958,14 @@
       videoSecHtml +=
         '<p class="sol-detail" style="color:var(--text);font-weight:700">' + esc(vd.headline) + ' (' + fmtF(rec.videoRec.fNumber) + ' 목표)</p>' +
         '<p class="sol-detail" style="margin-top:4px">' + esc(vd.why) + '</p>' +
-        '<div class="metric-grid" style="margin-top:8px">' +
+        '<div class="metric-grid">' +
           '<div class="metric-box"><span class="metric-label">H&amp;Y VND 다이얼</span><span class="metric-val" style="font-size:17px">' + esc(vd.vndVal) + '</span><span class="metric-sub">' + esc(vd.vndSub) + '</span></div>' +
           '<div class="metric-box"><span class="metric-label">영상 ISO · 조리개</span><span class="metric-val" style="font-size:17px">' + esc(vd.isoValText) + '</span><span class="metric-sub">' + esc(vd.isoSub) + '</span></div>' +
         '</div>' +
         ((vd.m2Desc || vd.wideAngleCaution)
           ? '<div class="alert-list">' +
+              (vd.wideAngleCaution ? alertHtml('alert-warn', esc(vd.wideAngleCaution)) : '') +
               (vd.m2Desc ? alertHtml('alert-info', esc(vd.m2Desc)) : '') +
-              (vd.wideAngleCaution ? alertHtml('alert-info', esc(vd.wideAngleCaution)) : '') +
             '</div>'
           : '') +
         (vs.myVnd.status === 'in_range' ? '' : '');
@@ -747,18 +984,18 @@
     card.innerHTML =
       '<span class="status-tag ' + rec.tagCls + '">' + (rec.measuredSceneEv !== null ? ('측정 밝기 EV ' + rec.measuredSceneEv.toFixed(1)) : '픽셀 기반 분석') + ' · 명암차 +' + px.estimatedStopDiff.toFixed(1) + '스톱</span>' +
       '<h2 class="result-headline">' + esc(rec.headline) + '</h2>' +
-      '<p class="result-why">' + esc(rec.why) + '</p>' +
-      exifChipsHtml +
-      histHtml +
       '<div class="metric-grid cols-3">' +
         '<div class="metric-box"><span class="metric-label">하이라이트 날림</span><span class="metric-val">' + px.highlightClipPct.toFixed(1) + '%</span><span class="metric-sub">' + (px.highlightClipPct >= 8 ? '하늘 보호 필요' : '양호') + '</span></div>' +
         '<div class="metric-box"><span class="metric-label">암부 뭉개짐</span><span class="metric-val">' + px.shadowCrushPct.toFixed(1) + '%</span><span class="metric-sub">' + (px.shadowCrushPct >= 18 ? '암부 복원 필요' : '양호') + '</span></div>' +
         '<div class="metric-box"><span class="metric-label">추정 명암차</span><span class="metric-val">+' + px.estimatedStopDiff.toFixed(1) + '스톱</span><span class="metric-sub">' + (px.isBacklit ? '상단 역광 감지' : '장면 대비 기준') + '</span></div>' +
       '</div>' +
-      renderWarnings(rec.issues) +
+      criticalWarnings(rec.issues) +
+      exifChipsHtml +
+      histHtml +
       photoSecHtml +
       videoSecHtml +
-      handoffHtml;
+      handoffHtml +
+      whyDrawerHtml('a-coach-result', '<p class="result-why">' + esc(rec.why) + '</p>' + infoWarnings(rec.issues));
   }
 
   function getSunDateParts(s) {
@@ -797,7 +1034,7 @@
     }
 
     var svg = '<svg class="sun-compass-svg" viewBox="0 0 252 228" role="img" aria-label="태양 방위 및 H&amp;Y CPL 90도 방향 나침반">';
-    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rimR + '" fill="#060608" stroke="rgba(255,255,255,0.24)" stroke-width="1"/>';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="' + rimR + '" fill="#0A0A0C" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>';
     svg += '<circle cx="' + cx + '" cy="' + cy + '" r="50" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>';
     svg += '<circle cx="' + cx + '" cy="' + cy + '" r="25" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>';
     svg += '<line x1="' + cx + '" y1="' + (cy - rimR) + '" x2="' + cx + '" y2="' + (cy + rimR) + '" stroke="rgba(255,255,255,0.08)"/>';
@@ -814,40 +1051,40 @@
     }
 
     if (sunRes.cplActive) {
-      svg += '<path d="' + wedgePath(sunRes.cplAz1, 20, rimR) + '" fill="rgba(92,200,230,0.18)" stroke="rgba(92,200,230,0.7)" stroke-width="1"/>';
-      svg += '<path d="' + wedgePath(sunRes.cplAz2, 20, rimR) + '" fill="rgba(92,200,230,0.18)" stroke="rgba(92,200,230,0.7)" stroke-width="1"/>';
+      svg += '<path d="' + wedgePath(sunRes.cplAz1, 20, rimR) + '" fill="rgba(100,210,255,0.16)" stroke="rgba(100,210,255,0.7)" stroke-width="1"/>';
+      svg += '<path d="' + wedgePath(sunRes.cplAz2, 20, rimR) + '" fill="rgba(100,210,255,0.16)" stroke="rgba(100,210,255,0.7)" stroke-width="1"/>';
       var lbl1 = pt(sunRes.cplAz1, 54);
       var lbl2 = pt(sunRes.cplAz2, 54);
-      svg += '<text x="' + lbl1.x.toFixed(1) + '" y="' + (lbl1.y + 4).toFixed(1) + '" text-anchor="middle" fill="#5CC8E6" font-size="10" font-weight="800" letter-spacing="0.06em">CPL</text>';
-      svg += '<text x="' + lbl2.x.toFixed(1) + '" y="' + (lbl2.y + 4).toFixed(1) + '" text-anchor="middle" fill="#5CC8E6" font-size="10" font-weight="800" letter-spacing="0.06em">CPL</text>';
+      svg += '<text x="' + lbl1.x.toFixed(1) + '" y="' + (lbl1.y + 4).toFixed(1) + '" text-anchor="middle" fill="#64D2FF" font-size="10" font-weight="800" letter-spacing="0.06em">CPL</text>';
+      svg += '<text x="' + lbl2.x.toFixed(1) + '" y="' + (lbl2.y + 4).toFixed(1) + '" text-anchor="middle" fill="#64D2FF" font-size="10" font-weight="800" letter-spacing="0.06em">CPL</text>';
     }
 
     if (sunRes.events.sunriseAzDeg !== null) {
       var srPt = pt(sunRes.events.sunriseAzDeg, rimR);
-      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + srPt.x.toFixed(1) + '" y2="' + srPt.y.toFixed(1) + '" stroke="rgba(245,158,11,0.4)" stroke-dasharray="3 3"/>';
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + srPt.x.toFixed(1) + '" y2="' + srPt.y.toFixed(1) + '" stroke="rgba(255,214,10,0.4)" stroke-dasharray="3 3"/>';
     }
     if (sunRes.events.sunsetAzDeg !== null) {
       var ssPt = pt(sunRes.events.sunsetAzDeg, rimR);
-      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + ssPt.x.toFixed(1) + '" y2="' + ssPt.y.toFixed(1) + '" stroke="rgba(245,158,11,0.4)" stroke-dasharray="3 3"/>';
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + ssPt.x.toFixed(1) + '" y2="' + ssPt.y.toFixed(1) + '" stroke="rgba(255,214,10,0.4)" stroke-dasharray="3 3"/>';
     }
 
     var elev = sunRes.position.elevationDeg;
     var sunR = elev >= 0 ? Math.max(10, (1 - Math.min(90, elev) / 90) * (rimR - 4)) : (rimR + 7);
     var sunPt = pt(sunRes.sunAzDeg, sunR);
-    svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + sunPt.x.toFixed(1) + '" y2="' + sunPt.y.toFixed(1) + '" stroke="' + (elev >= 0 ? '#F59E0B' : '#5A5A66') + '" stroke-width="2"/>';
-    svg += '<circle cx="' + sunPt.x.toFixed(1) + '" cy="' + sunPt.y.toFixed(1) + '" r="8" fill="' + (elev >= 0 ? '#F59E0B' : '#3A3A42') + '" stroke="#060608" stroke-width="2"/>';
+    svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + sunPt.x.toFixed(1) + '" y2="' + sunPt.y.toFixed(1) + '" stroke="' + (elev >= 0 ? '#FFD60A' : '#5A5A66') + '" stroke-width="2"/>';
+    svg += '<circle cx="' + sunPt.x.toFixed(1) + '" cy="' + sunPt.y.toFixed(1) + '" r="8" fill="' + (elev >= 0 ? '#FFD60A' : '#3A3A42') + '" stroke="#0A0A0C" stroke-width="2"/>';
 
     if (typeof headingDeg === 'number' && isFinite(headingDeg)) {
       var hdPt = pt(headingDeg, rimR - 6);
-      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + hdPt.x.toFixed(1) + '" y2="' + hdPt.y.toFixed(1) + '" stroke="#3DDC97" stroke-width="2.6" stroke-linecap="round"/>';
-      svg += '<circle cx="' + hdPt.x.toFixed(1) + '" cy="' + hdPt.y.toFixed(1) + '" r="4.5" fill="#3DDC97"/>';
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + hdPt.x.toFixed(1) + '" y2="' + hdPt.y.toFixed(1) + '" stroke="#30D158" stroke-width="2.6" stroke-linecap="round"/>';
+      svg += '<circle cx="' + hdPt.x.toFixed(1) + '" cy="' + hdPt.y.toFixed(1) + '" r="4.5" fill="#30D158"/>';
     }
 
-    svg += '<text x="' + cx + '" y="22" text-anchor="middle" fill="#FF5C1C" font-size="11" font-weight="800">북(N)</text>';
-    svg += '<text x="210" y="' + (cy + 4) + '" text-anchor="start" fill="#B9B9C1" font-size="11" font-weight="700">동(E)</text>';
-    svg += '<text x="' + cx + '" y="213" text-anchor="middle" fill="#B9B9C1" font-size="11" font-weight="700">남(S)</text>';
-    svg += '<text x="42" y="' + (cy + 4) + '" text-anchor="end" fill="#B9B9C1" font-size="11" font-weight="700">서(W)</text>';
-    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="3" fill="#ECECEF"/>';
+    svg += '<text x="' + cx + '" y="22" text-anchor="middle" fill="#FFD60A" font-size="11" font-weight="800">북(N)</text>';
+    svg += '<text x="210" y="' + (cy + 4) + '" text-anchor="start" fill="#AEAEB2" font-size="11" font-weight="700">동(E)</text>';
+    svg += '<text x="' + cx + '" y="213" text-anchor="middle" fill="#AEAEB2" font-size="11" font-weight="700">남(S)</text>';
+    svg += '<text x="42" y="' + (cy + 4) + '" text-anchor="end" fill="#AEAEB2" font-size="11" font-weight="700">서(W)</text>';
+    svg += '<circle cx="' + cx + '" cy="' + cy + '" r="3" fill="#F5F5F7"/>';
     svg += '</svg>';
     return svg;
   }
@@ -878,6 +1115,7 @@
       cityBtns[ci].classList.toggle('active', cityBtns[ci].getAttribute('data-city-id') === s.sunCityId);
     }
     $('a-sun-city-select').value = s.sunCityId || 'custom';
+    $('a-sun-loc-fine-val').textContent = s.sunCityName + ' (' + tzLabel(s.sunTzMin) + ')';
 
     var timeBtns = $('a-sun-time-chips').querySelectorAll('.chip');
     for (var ti = 0; ti < timeBtns.length; ti++) {
@@ -918,7 +1156,6 @@
     card.innerHTML =
       '<span class="status-tag ' + res.tagCls + '">' + esc(s.sunCityName) + ' · ' + esc(res.phaseLabel) + '</span>' +
       '<h2 class="result-headline">' + esc(res.headline) + '</h2>' +
-      '<p class="result-why">' + esc(res.why) + '</p>' +
       facingHtml +
       '<div class="sun-compass-wrap">' +
         renderSunCompassSvg(res, compassHeading) +
@@ -952,11 +1189,11 @@
         '<div class="sun-slot"><span class="sun-slot-label">일몰 · 저녁 블루</span><span class="sun-slot-val">' + res.events.sunsetLabel + ' ~ ' + res.events.blueEveningEndLabel + '</span></div>' +
       '</div>' +
       '<div class="hint-line" style="margin-top:8px">정오(남중): ' + res.events.solarNoonLabel + ' (최고 고도 ' + res.events.noonElevationDeg.toFixed(1) + '°) · 낮 길이 ' + dayLenText + '</div>' +
+      '<div class="alert-list">' + alertHtml('alert-warn', esc(res.wideAngleNote)) + '</div>' +
       handoffHtml +
-      '<div class="alert-list">' +
-        alertHtml('alert-info', esc(res.cplNote)) +
-        alertHtml('alert-info', esc(res.wideAngleNote)) +
-      '</div>';
+      whyDrawerHtml('a-sun-result',
+        '<p class="result-why">' + esc(res.why) + '</p>' +
+        '<div class="alert-list">' + alertHtml('alert-info', esc(res.cplNote)) + '</div>');
   }
 
   function renderTabADr() {
@@ -988,7 +1225,6 @@
     card.innerHTML =
       '<span class="status-tag ' + tagCls + '">' + esc(res.mode.label) + '</span>' +
       '<h2 class="result-headline">' + esc(res.verdictLabel) + '</h2>' +
-      '<p class="result-why">' + esc(res.summary) + '</p>' +
       '<div class="dr-meter">' +
         '<div class="dr-meter-labels">' +
           '<span>장면 명암차: 약 ' + s.stopDiff.toFixed(1) + '스톱</span>' +
@@ -1011,7 +1247,9 @@
           '<span class="metric-sub">대략 · 장면마다 다름</span>' +
         '</div>' +
       '</div>' +
-      '<p class="disclaimer">' + esc(res.drDisclaimer) + '</p>';
+      whyDrawerHtml('a-result',
+        '<p class="result-why">' + esc(res.summary) + '</p>' +
+        '<p class="disclaimer">' + esc(res.drDisclaimer) + '</p>');
 
     $('a-camera-panel').innerHTML =
       '<h3 class="panel-title">a7C II 추천 설정</h3>' +
@@ -1160,11 +1398,12 @@
 
     var altHtml = '';
     if (res.alternatives && res.alternatives.length) {
-      altHtml = '<div class="alert-list">' +
-        '<div class="setting-item"><div class="setting-key">해결 대안</div>' +
-        res.alternatives.map(function (a, idx) {
-          return '<p class="sol-detail" style="margin-top:4px">' + (idx + 1) + '. ' + esc(a) + '</p>';
-        }).join('') + '</div></div>';
+      altHtml = '<div class="alt-block">' +
+        '<span class="block-label">해결 대안</span>' +
+        '<ol class="alt-list">' +
+        res.alternatives.map(function (a) {
+          return '<li>' + esc(a) + '</li>';
+        }).join('') + '</ol></div>';
     }
 
     card.innerHTML =
@@ -1173,7 +1412,7 @@
         (s.crop > 1 ? ' · Super35 ' + s.crop + '×' : '') +
       '</span>' +
       '<h2 class="result-headline">' + esc(headline) + '</h2>' +
-      '<p class="result-why">' + esc(why) + '</p>' +
+      (!res.achievable ? '<p class="result-sub">' + esc(why) + '</p>' : '') +
       renderDistanceScale(s.subjectM, res.focusM, s.backgroundM, res.isInfinity, res.dofCheck) +
       '<div class="metric-grid">' +
         '<div class="metric-box">' +
@@ -1187,8 +1426,11 @@
           '<span class="metric-sub">정확 계산 ' + fmtF(res.requiredFNumber) + ' · ' + esc(dofLine) + '</span>' +
         '</div>' +
       '</div>' +
-      renderWarnings(res.warnings) +
-      altHtml;
+      criticalWarnings(res.warnings) +
+      altHtml +
+      whyDrawerHtml('b-result',
+        (res.achievable ? '<p class="result-why">' + esc(why) + '</p>' : '') +
+        infoWarnings(res.warnings));
   }
 
   // ---------- TAB C: 영상 셔터 고정 ----------
@@ -1219,6 +1461,7 @@
     }
     $('c-aperture-select').value = String(s.fNumber);
     $('c-aperture-display').textContent = fmtF(s.fNumber);
+    $('c-ap-fine-val').textContent = fmtF(s.fNumber);
 
     var evBtns = $('c-ev-chips').querySelectorAll('.chip');
     for (var m = 0; m < evBtns.length; m++) {
@@ -1261,12 +1504,12 @@
           m2Html +
         '</div>';
     }
-    if (disp.cplBorderlineNote || disp.wideAngleCaution) {
-      vndActionsHtml += '<div class="alert-list">' +
-        (disp.cplBorderlineNote ? alertHtml('alert-info', esc(disp.cplBorderlineNote)) : '') +
-        (disp.wideAngleCaution ? alertHtml('alert-info', esc(disp.wideAngleCaution)) : '') +
-      '</div>';
-    }
+    var wideCautionHtml = disp.wideAngleCaution
+      ? '<div class="alert-list">' + alertHtml('alert-warn', esc(disp.wideAngleCaution)) + '</div>'
+      : '';
+    var cplNoteHtml = disp.cplBorderlineNote
+      ? '<div class="alert-list">' + alertHtml('alert-info', esc(disp.cplBorderlineNote)) + '</div>'
+      : '';
 
     setSticky('c-sticky', disp.statusCls, disp.stickyText, disp.stickySub);
 
@@ -1304,7 +1547,6 @@
     card.innerHTML =
       '<span class="status-tag ' + disp.tagCls + '">' + s.fps + 'p · ' + esc(profileTag) + '</span>' +
       '<h2 class="result-headline">' + esc(disp.headline) + '</h2>' +
-      '<p class="result-why">' + esc(disp.why) + '</p>' +
       '<div class="metric-grid cols-3">' +
         '<div class="metric-box">' +
           '<span class="metric-label">고정 셔터</span>' +
@@ -1322,9 +1564,14 @@
           '<span class="metric-sub">' + esc(disp.isoSub) + '</span>' +
         '</div>' +
       '</div>' +
+      criticalWarnings(disp.visibleWarnings) +
+      wideCautionHtml +
       vndActionsHtml +
-      fallbackHtml +
-      renderWarnings(disp.visibleWarnings) +
+      whyDrawerHtml('c-result',
+        '<p class="result-why">' + esc(disp.why) + '</p>' +
+        cplNoteHtml +
+        fallbackHtml +
+        infoWarnings(disp.visibleWarnings)) +
       ndGuideHtml;
   }
 
@@ -1414,8 +1661,10 @@
     card.innerHTML =
       '<span class="status-tag ' + disp.tagCls + '">노출 계산 결과</span>' +
       '<h2 class="result-headline">' + esc(disp.headline) + '</h2>' +
-      '<p class="result-why">' + esc(disp.why) + '</p>' +
-      renderWarnings(res.warnings);
+      criticalWarnings(res.warnings) +
+      whyDrawerHtml('d-exp-result',
+        '<p class="result-why">' + esc(disp.why) + '</p>' +
+        infoWarnings(res.warnings));
   }
 
   function renderTabDDof() {
@@ -1451,7 +1700,7 @@
     card.innerHTML =
       '<span class="status-tag ' + (hasErr ? 'tag-err' : (hasWarn ? 'tag-warn' : 'tag-info')) + '">심도 계산 (' + d.focalMm + 'mm · ' + fmtF(d.fNumber) + (d.crop > 1 ? ' · S35' : '') + ')</span>' +
       '<h2 class="result-headline">' + esc(headline) + '</h2>' +
-      '<p class="result-why">총 선명 폭 ' + fmtM(res.totalM) + ' (앞 ' + fmtM(res.inFrontM) + ' / 뒤 ' + fmtM(res.behindM) + ')</p>' +
+      '<p class="result-sub">총 선명 폭 ' + fmtM(res.totalM) + ' (앞 ' + fmtM(res.inFrontM) + ' / 뒤 ' + fmtM(res.behindM) + ')</p>' +
       '<div class="metric-grid">' +
         '<div class="metric-box">' +
           '<span class="metric-label">과초점거리</span>' +
@@ -1464,7 +1713,8 @@
           '<span class="metric-sub">' + esc(res.minFocus.label) + '</span>' +
         '</div>' +
       '</div>' +
-      renderWarnings(res.warnings);
+      criticalWarnings(res.warnings) +
+      whyDrawerHtml('d-dof-result', infoWarnings(res.warnings));
   }
 
   function renderTabDFov() {
@@ -1501,7 +1751,7 @@
         esc(modeObj.desc) + ' · 환산 ' + res.equivFocalMm.toFixed(1).replace(/\.0$/, '') + 'mm' +
       '</span>' +
       '<h2 class="result-headline">' + esc(headline) + '</h2>' +
-      '<p class="result-why">거리 ' + fmtM(f.distM) + '에서 프레임 폭 ' + fmtM(res.widthM) + ' × 높이 ' + fmtM(res.heightM) + ' (' + res.aspect + ' 기준).</p>' +
+      '<p class="result-sub">거리 ' + fmtM(f.distM) + '에서 프레임 폭 ' + fmtM(res.widthM) + ' × 높이 ' + fmtM(res.heightM) + ' (' + res.aspect + ' 기준).</p>' +
       '<div class="metric-grid cols-3">' +
         '<div class="metric-box">' +
           '<span class="metric-label">대각 화각</span>' +
@@ -1519,8 +1769,10 @@
           '<span class="metric-sub">' + (res.aspect === '16:9' ? '16:9 영상 비율 반영' : '3:2 사진 센서 비율') + '</span>' +
         '</div>' +
       '</div>' +
-      renderWarnings(res.warnings) +
-      '<div class="alert-list">' + alertHtml('alert-info', '액티브 손떨림 보정 사용 시 약간의 추가 크롭이 발생합니다 (gear.json상 정확한 배율 미공개).') + '</div>';
+      criticalWarnings(res.warnings) +
+      whyDrawerHtml('d-fov-result',
+        infoWarnings(res.warnings) +
+        '<div class="alert-list">' + alertHtml('alert-info', '액티브 손떨림 보정 사용 시 약간의 추가 크롭이 발생합니다 (gear.json상 정확한 배율 미공개).') + '</div>');
   }
 
   // ---------- TAB E: 내 장비 ----------
@@ -1613,7 +1865,29 @@
       else if (preset.targetTab === 'tab-b') renderTabB();
       else if (preset.targetTab === 'tab-c') renderTabC();
       setView(preset.targetTab);
+      recordLastUsed(preset.title);
     });
+
+    $('home-last-used').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.resume-card');
+      if (!btn) return;
+      var view = btn.getAttribute('data-resume-view');
+      var sub = btn.getAttribute('data-resume-sub') || '';
+      if (!isValidResume(view, sub)) return;
+      if (view === 'tab-a') {
+        state.tabA.sub = sub;
+        if (sub !== 'sun') stopCompass();
+        saveState();
+        renderTabA();
+      } else if (view === 'tab-d') {
+        state.tabD.sub = sub;
+        saveState();
+        renderTabD();
+      }
+      setView(view);
+    });
+
+    window.addEventListener('scroll', onScrollReveal, { passive: true });
 
     var gotoBtns = document.querySelectorAll('[data-goto]');
     for (var i = 0; i < gotoBtns.length; i++) {
@@ -1650,6 +1924,8 @@
       if (nextSub !== 'sun') stopCompass();
       saveState();
       renderTabA();
+      recordLastUsed();
+      refreshStrips(false);
     });
     $('a-sun-time-chips').addEventListener('click', function (ev) {
       var btn = ev.target.closest('.chip');
@@ -1909,6 +2185,9 @@
           state.tabA.sub = 'dr';
           saveState();
           renderTabA();
+          window.scrollTo(0, 0);
+          updateStickyStuck(true);
+          refreshStrips(false);
         }
         return;
       }
@@ -2168,6 +2447,8 @@
       state.tabD.sub = btn.getAttribute('data-sub');
       saveState();
       renderTabD();
+      recordLastUsed();
+      refreshStrips(false);
     });
     $('d-exp-mode').addEventListener('click', function (ev) {
       var btn = ev.target.closest('.seg-btn');
@@ -2375,6 +2656,7 @@
 
   populateSelects();
   bindEvents();
+  initChipStrips();
   renderAll();
   registerSW();
 })();
