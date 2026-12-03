@@ -485,13 +485,7 @@
   function renderSharpMode() {
     var s = state.sharp;
     var crop = s.cropMode === 's35' ? Calc.getSuper35Crop(GEAR) : 1.0;
-    var res = Calc.solveBothSharp({
-      focalMm: s.focal,
-      subjectM: s.sub,
-      backgroundM: s.bg,
-      cropFactor: crop,
-      cocMm: s.coc
-    }, GEAR);
+    var res = Calc.solveBothSharp(s.focal, s.sub, s.bg, s.coc, GEAR, crop);
 
     $('b-focal-val').textContent = s.focal + 'mm';
     $('b-sub-val').textContent = s.sub.toFixed(1) + 'm';
@@ -598,14 +592,15 @@
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
 
-    var statusCls = res.status === 'fits' ? 'status-ok' : (res.status === 'tight' ? 'status-warn' : 'status-err');
-    var tagCls = res.status === 'fits' ? 'tag-ok' : (res.status === 'tight' ? 'tag-warn' : 'tag-err');
-    var pillText = res.status === 'fits' ? '1장 가능' : (res.status === 'tight' ? '주의' : '한계 초과');
-    var headline = res.status === 'fits'
+    var statusCls = res.verdict === 'fits' ? 'status-ok' : (res.verdict === 'tight' ? 'status-warn' : 'status-err');
+    var tagCls = res.verdict === 'fits' ? 'tag-ok' : (res.verdict === 'tight' ? 'tag-warn' : 'tag-err');
+    var pillText = res.verdict === 'fits' ? '1장 가능' : (res.verdict === 'tight' ? '주의' : '한계 초과');
+    var headline = res.verdict === 'fits'
       ? '하늘·인물 한 번에 담김'
-      : (res.status === 'tight' ? '하이라이트 기준 살짝 낮추기' : '1장 불가 · 방향 바꾸기/HDR');
+      : (res.verdict === 'tight' ? '하이라이트 기준 살짝 낮추기' : '1장 불가 · 방향 바꾸기/HDR');
 
-    var fillRatio = Math.max(0.06, Math.min(1, res.sceneNeedStops / res.usableStops));
+    var usable = (res.mode && res.mode.usableDiffStops) ? res.mode.usableDiffStops : 6;
+    var fillRatio = Math.max(0.06, Math.min(1, res.stopDiff / usable));
     var card = $('a-result');
     card.className = 'answer-card answer-backlight ' + statusCls;
     card.innerHTML =
@@ -616,9 +611,9 @@
       '<h2 class="ans-headline">' + esc(headline) + '</h2>' +
       '<div class="opt-bar-wrap">' +
         '<div class="opt-bar-track">' +
-          '<div class="opt-bar-fill ' + (res.status === 'exceeds' ? 'is-err' : (res.status === 'tight' ? 'is-warn' : '')) + '" style="width:100%;transform:scaleX(' + fillRatio.toFixed(3) + ')"></div>' +
+          '<div class="opt-bar-fill ' + (res.verdict === 'overflow' ? 'is-err' : (res.verdict === 'tight' ? 'is-warn' : '')) + '" style="width:100%;transform:scaleX(' + fillRatio.toFixed(3) + ')"></div>' +
         '</div>' +
-        '<div class="opt-bar-meta"><span>필요 폭 ' + res.sceneNeedStops.toFixed(1) + '스톱</span><span>센서 여유 ' + res.usableStops.toFixed(1) + '스톱</span></div>' +
+        '<div class="opt-bar-meta"><span>장면 차이 +' + res.stopDiff.toFixed(1) + '스톱</span><span>허용 범위 ' + usable.toFixed(1) + '스톱</span></div>' +
       '</div>';
     pulseCardIfChanged(card, 'backlight', headline);
 
@@ -627,17 +622,27 @@
       sticky.innerHTML = '<span>' + esc(headline) + '</span><span class="sticky-sub">+' + b.diff.toFixed(1) + '스톱</span>';
     }
 
-    // Show only top 3 crisp field actions
+    // Show only top 3 crisp field actions (or reassuring summary when fits)
     var topSols = (res.solutions || []).filter(function (s) { return !s.optional; }).slice(0, 3);
-    $('a-solutions').innerHTML = topSols.map(function (s, idx) {
-      return '<div class="action-row">' +
-        '<span class="action-num">' + (idx + 1) + '</span>' +
-        '<div><div class="action-title">' + esc(s.title) + '</div><div class="action-desc">' + esc(s.detail) + '</div></div>' +
-      '</div>';
-    }).join('');
+    if (topSols.length) {
+      $('a-solutions').innerHTML = topSols.map(function (s, idx) {
+        return '<div class="action-row">' +
+          '<span class="action-num">' + (idx + 1) + '</span>' +
+          '<div><div class="action-title">' + esc(s.title) + '</div><div class="action-desc">' + esc(s.detail) + '</div></div>' +
+        '</div>';
+      }).join('');
+    } else {
+      $('a-solutions').innerHTML =
+        '<div class="action-row"><span class="action-num">✓</span><div><div class="action-title">바로 촬영해도 됩니다</div><div class="action-desc">' +
+        esc(res.cameraSettings.metering + ' · ' + res.cameraSettings.evComp) + '</div></div></div>';
+    }
 
     var extra = ['<p>' + esc(res.summary) + '</p>'];
-    if (res.zebraNote) extra.push('<p><strong>지브라 참고:</strong> ' + esc(res.zebraNote) + '</p>');
+    if (res.cameraSettings) {
+      extra.push('<p><strong>측광:</strong> ' + esc(res.cameraSettings.metering) + '</p>');
+      extra.push('<p><strong>노출 보정:</strong> ' + esc(res.cameraSettings.evComp) + '</p>');
+      extra.push('<p><strong>지브라:</strong> ' + esc(res.cameraSettings.zebra) + '</p>');
+    }
     $('a-details-body').innerHTML = extra.join('');
   }
 
