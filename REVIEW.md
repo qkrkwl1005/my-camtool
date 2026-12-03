@@ -245,3 +245,19 @@
   - 타이포·색상·가독성 (`19/20`): `#0A0A0C` OLED 캔버스 + `#F5F5F7` 수치 + Apple Camera Gold `#FFD60A`, 11px 하단 라벨·고대비 푸터 (`-1`: C탭 `"왜?"` 안 설명 1줄이 상단 부족 요약 문구와 일부 중복)
 - **실브라우저 검증 후 직접 수정**: `home-resume.png` 하단 `.offline-note`가 플로팅 캡슐 상단에 걸치던 간격을 `style.css`에서 약 42px 축소 조정해 `#home-last-used` 포함 상태에서 `59px` 여유 공간 확보 및 재검증 완료
 - **Tests**: 289 passed / 0 failed (`node tests.js`)
+
+## Round 6 — Honest Re-Audit & v10 Overhaul (v9 실측 재채점 54/100 → v10 실측 84/100 · Impeccable 33/40)
+- **이전 채점 반성**: Round 5의 `99/100 · 98/100`은 전 버튼 클릭 시 레이아웃 점프를 계측하지 않은 과대평가였음. 실제로 375×812에서 8개 화면 116개 버튼을 하나씩 눌러본 결과 `v9`는 **79회 점프(최대 ±471px)**, C탭 결과카드 `850px` 폭주, 홈 프리셋 4개 전원 말줄임(`...`), 누런 `#FFD60A` 배색, 캐시 우선 SW 갱신 지연 결함이 확인됨(`v9` 실측 재채점 **54/100**).
+- **적용한 3개 스킬 실제 점검**:
+  - `impeccable` (`craft-floor.md` · `operate.md` · `critique-rubric.md`): AI eyebrow/kicker 제거, 본문/보조 텍스트 대비 `≥4.5:1` 보정(`#8A909B`), Operate 모드 절제된 단색 톤, Nielsen 10 Heuristics(`0–4`) 정직 채점 적용
+  - `ui-ux-pro-max` (`pro-rules.md` · `styles.csv` `liquid-glass`): `prefers-reduced-motion`, `prefers-reduced-transparency`, `aria-current="page"`, 375×812 세로 + 667×375 가로 전 탭 `overflowPx=0`, 최소 터치 영역 `44px`, CLS `0` 검증
+  - `taste-skill` (`SKILL.md` 점검): 본래 기업 랜딩페이지용(`starter.html`·사진 중심) 스킬임을 명확히 구분하고, 오프라인 카메라 PWA에 적용 가능한 군더더기 없는 카피·일관된 그리드 규율만 선별 적용
+- **v10 핵심 구조 개편**:
+  1. **전 탭 고정 높이 글래스 결과창 (`0px` 레이아웃 시프트)**: `a-result(142px)`, `a-sun-result(306px)`, `b-result(164px)`, `c-result(158px)`, `d-exp-result(102px)`, `d-dof/fov-result(138px)` 고정 + 경고/대안/상세 해설은 모두 조작부 **아래** 접이식 서랍(`.details-stack`)으로 이동 → **116개 버튼 클릭 중 0회 점프 (`maxShiftPx: 0px`)**
+  2. **주황/노랑 전면 제거 → 모노크롬 티타늄 + iOS Liquid Glass**: `#0B0C0E` + `#F5F6F8` 선택 필 + 서리 낀 반투명 글래스 크롬 + 절제된 상태 점(`#5EEAD4` / `#93C5FD` / `#FB7185`)
+  3. **가로 잘림 칩 제거 → 정렬 그리드**: 5열/3열/2열/6열 고정 그리드로 전 옵션 한눈에 표시, 슬라이더 커스텀 트랙/썸, D탭 `#d-exp-movie-opts` 하단 이동
+  4. **Service Worker (`my-camtool-v10`) Network-First + 오프라인 폴백 전환**: 온라인 1회 새로고침으로 즉시 최신 반영 + 오프라인 캐시 100% 유지
+- **정직한 실측 채점 (`v10`)**:
+  - **Impeccable Nielsen 10 Heuristics**: **33 / 40** (상태 가시성 3.5 · 실세계 일치 3.5 · 제어 자유도 3.0 · 일관성 3.5 · 오류 예방 3.5 · 재인 3.5 · 효율성 3.0 · 미니멀 미학 3.5 · 오류 복구 3.0 · 도움말 3.0)
+  - **종합 UX/완성도 실측**: **84 / 100** (남은 감점 요인: 탭별 초기화 버튼 부재, 사용자 커스텀 프리셋 미지원, D탭/서랍 내 OS 기본 `<select>` 의존, 사진 업로드 후 코치 결과 스크롤, 실기기 iPhone Safari 직사광/노치 미측정, E탭 `gear.json` 영문 출처 메모 잔존)
+- **Tests**: 289 passed / 0 failed (`node tests.js`) · 116/116 clicks `0px` shift · portrait(375×812) & landscape(667×375) `0px` overflow

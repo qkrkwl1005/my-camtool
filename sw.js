@@ -1,6 +1,6 @@
 'use strict';
 
-var CACHE_NAME = 'my-camtool-v9';
+var CACHE_NAME = 'my-camtool-v10';
 var ASSETS = [
   './',
   './index.html',
@@ -49,17 +49,17 @@ self.addEventListener('fetch', function (event) {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(req).then(function (cached) {
-      if (cached) return cached;
-      return fetch(req).then(function (res) {
-        if (res && res.status === 200 && res.type === 'basic') {
-          var clone = res.clone();
-          caches.open(CACHE_NAME).then(function (cache) {
-            cache.put(req, clone);
-          });
-        }
-        return res;
-      }).catch(function () {
+    fetch(req).then(function (res) {
+      if (res && res.status === 200 && res.type === 'basic') {
+        var clone = res.clone();
+        caches.open(CACHE_NAME).then(function (cache) {
+          cache.put(req, clone);
+        });
+      }
+      return res;
+    }).catch(function () {
+      return caches.match(req).then(function (cached) {
+        if (cached) return cached;
         if (req.mode === 'navigate') {
           return caches.match('./index.html');
         }
