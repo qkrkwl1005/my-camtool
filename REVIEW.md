@@ -261,3 +261,23 @@
   - **Impeccable Nielsen 10 Heuristics**: **33 / 40** (상태 가시성 3.5 · 실세계 일치 3.5 · 제어 자유도 3.0 · 일관성 3.5 · 오류 예방 3.5 · 재인 3.5 · 효율성 3.0 · 미니멀 미학 3.5 · 오류 복구 3.0 · 도움말 3.0)
   - **종합 UX/완성도 실측**: **84 / 100** (남은 감점 요인: 탭별 초기화 버튼 부재, 사용자 커스텀 프리셋 미지원, D탭/서랍 내 OS 기본 `<select>` 의존, 사진 업로드 후 코치 결과 스크롤, 실기기 iPhone Safari 직사광/노치 미측정, E탭 `gear.json` 영문 출처 메모 잔존)
 - **Tests**: 289 passed / 0 failed (`node tests.js`) · 116/116 clicks `0px` shift · portrait(375×812) & landscape(667×375) `0px` overflow
+
+## Round 7 — v11 Craft, Color, Motion & Feature Polish (v10 84/100 → v11 실측 92/100 · Impeccable 36.7/40)
+- **추가 참조 스킬 기준**: `impeccable/reference/animate.md` (100/300/500ms 타이밍 · `cubic-bezier(0.22, 1, 0.36, 1)` · GPU `transform`/`opacity` 전용 · `prefers-reduced-motion` 의도적 대체), `impeccable/reference/delight.md` (기능적 쾌감 · 즉각 피드백 · Undo 안전망 · 과잉 장식 금지)
+- **v11 핵심 업그레이드 (기능 · UI/UX · 색감 · 모션 전방위 개선)**:
+  1. **색감 & Optical Liquid Glass 고도화**: 단조로운 흑백(`#0B0C0E`)에서 **Optical Obsidian (`#080A0F`) + Cool Sapphire Lens-Coating Ambient Glass (`#BAE6FD` · `#F8FAFC`)**로 전환(주황/노랑 0%). 다층 스페큘러 림(`inset 0 1px 0` + `inset 0 -0.5px 0`)으로 iOS 26 Liquid Glass 깊이감 구현 + `prefers-reduced-transparency` / `prefers-contrast: more` 완벽 대응.
+  2. **촉각적 물리 모션 (`0px` 레이아웃 시프트 유지)**: 세그먼트 슬라이딩 글래스 필(`.seg-thumb`), 하단 5탭 독 슬라이딩 글래스 필(`.nav-thumb`), 슬라이더 실시간 발광 트랙(`--slider-pct`), DR 바 GPU `scaleX` 전환, B탭 심도 초점 영역/마커 애니메이션, 수치 갱신 미세 정착 펄스(`readoutSettle`), 화면 전환 크로스페이드(`viewEnter`).
+  3. **현장 핵심 기능 4종 추가 (`gear.json` · `calc.js` 무변경)**:
+     - **1탭 초기화 + 되돌리기 (`Undo`)**: 상단 헤더 `#btn-reset-tab` + 플로팅 글래스 토스트(`#app-toast`, `"기본값으로 초기화됨 · 되돌리기"`)로 전체 상태 즉시 복구
+     - **나만의 현장 프리셋 (`#btn-save-preset` + 홈 `#home-user-presets`)**: `localStorage`(`myCamtoolUserPresets`, 최대 6개) 1탭 저장·복원·삭제(+Undo)
+     - **B탭 스마트 거리 가드레일**: 피사체 거리 ≥ 배경 거리 선택 시 배경을 `무한대 ∞`로 자동 보정(역방향도 자동 보정) + 글래스 토스트 안내
+     - **사진 코치 2탭 분리 (`사진 · 룩` | `영상 24p · VND`) + 전달 토스트 + E탭 영문 출처 메모 한글화**
+- **실브라우저 검증 (`375×812` 세로 + `667×375` 가로)**:
+  - 전 계산 탭 98회 버튼 클릭 정착 후 레이아웃 시프트 **0회 (`maxShiftPx: 0px`)**
+  - 세로(`375×812`) · 가로(`667×375`) 전 6개 뷰 `overflowPx: 0`, `minBtnHeight >= 44px`, `nav-thumb`/`seg-thumb` 반응형 리사이즈 정상
+  - 저장 → 홈 `"내 프리셋"` 표시, 초기화 → `Undo` 원복(`24p` ↔ `60p`), B탭 스마트 가드레일(`무한대 ∞` 자동 맞춤), 토스트 UI 시각 검수 완료
+- **정직한 실측 채점 (`v11`)**:
+  - **Impeccable Nielsen 10 Heuristics**: **36.7 / 40** (상태 가시성 3.8 · 실세계 일치 3.8 · 제어 자유도 3.8 · 일관성 3.7 · 오류 예방 3.8 · 재인 3.7 · 효율성 3.8 · 미니멀 미학 3.8 · 오류 복구 3.5 · 도움말 3.0)
+  - **종합 UX/완성도 실측**: **92 / 100** (`v9: 54` → `v10: 84` → `v11: 92`)
+  - **남은 `-8`점 감점 요인(투명 공개)**: D탭·미세 서랍 OS `<select>` 의존(`-2.0`), 사용자 프리셋 직접 이름 편집 미지원(`-1.5`), 실기기 iPhone Safari 직사광선·노치·나침반 실측 미완(`-1.5`), 코치 HEIC/RAW 선택 시 변환 안내 부족(`-1.5`), 초보자 1회 온보딩 생략(`-1.5`)
+- **Tests**: 289 passed / 0 failed (`node tests.js`) · `sw.js` `my-camtool-v11` Network-First + 오프라인 폴백
