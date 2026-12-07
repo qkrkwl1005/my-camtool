@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v15'") !== -1, 'sw.js bumps cache version to my-camtool-v15');
+assert(swJs.indexOf("'my-camtool-v16'") !== -1, 'sw.js bumps cache version to my-camtool-v16');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1470,9 +1470,45 @@ assert(
     indexHtml.indexOf('id="meter-scene-chips"') !== -1 &&
     indexHtml.indexOf('id="meter-weather-chips"') !== -1 &&
     indexHtml.indexOf('id="meter-ev-comp"') !== -1 &&
-    indexHtml.indexOf('id="btn-meter-preview-toggle"') !== -1,
-    'index.html wires scene, weather, EV comp slider, and live preview toggle'
+    indexHtml.indexOf('id="btn-meter-preview-toggle"') !== -1 &&
+    indexHtml.indexOf('id="meter-metering-chips"') !== -1 &&
+    indexHtml.indexOf('id="meter-focal-chips"') !== -1 &&
+    indexHtml.indexOf('id="btn-meter-zebra"') !== -1 &&
+    indexHtml.indexOf('id="btn-meter-cal-apply"') !== -1,
+    'index.html wires scene, weather, metering modes, focal, zebra, EV calibration, and live preview'
   );
+
+  // 5 Sony metering modes on 16x16 split dark/bright frame
+  var mw = 16, mh = 16;
+  var mbuf = new Uint8Array(mw * mh * 4);
+  for (var my = 0; my < mh; my++) {
+    for (var mx = 0; mx < mw; mx++) {
+      var midx = (my * mw + mx) * 4;
+      var mb = mx >= 8;
+      mbuf[midx] = mb ? 250 : 20;
+      mbuf[midx + 1] = mb ? 240 : 20;
+      mbuf[midx + 2] = mb ? 240 : 20;
+      mbuf[midx + 3] = 255;
+    }
+  }
+  var mHighlight = Calc.sampleMeteringModeFromRgba(mbuf, mw, mh, 'highlight', 0.0, 0.5);
+  var mAverage = Calc.sampleMeteringModeFromRgba(mbuf, mw, mh, 'average', 0.0, 0.5);
+  var mSpotDark = Calc.sampleMeteringModeFromRgba(mbuf, mw, mh, 'spot', 0.0, 0.5);
+  assert(mHighlight.yLin > mAverage.yLin && mAverage.yLin > mSpotDark.yLin, 'sampleMeteringModeFromRgba orders highlight > average > dark spot');
+
+  // portrait_both f/10 matches combo list
+  var optBoth = Calc.optimizeColorZoneExposure({
+    formatId: 'photo_raw',
+    purpose: 'landscape',
+    anchorEv: 15,
+    targetZone: 5.7,
+    selectedFNumber: 10
+  }, gearJson);
+  assert(optBoth.ladder.selectedCombo.fNumber === 10, 'computeZoneExposureLadder supports f/10 for portrait_both');
+
+  // no stray singular syncPickerTrigger calls in app.js
+  assert(appJs.indexOf('syncPickerTrigger(') === -1, 'app.js has zero undefined syncPickerTrigger() calls');
+  assert(appJs.indexOf('requestWakeLock(') !== -1 && appJs.indexOf('saveAppState(') !== -1, 'app.js wires Wake Lock and localStorage state persistence');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');

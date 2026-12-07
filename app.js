@@ -8,6 +8,7 @@
   var PRESET_STORAGE_KEY = 'myCamtoolUserPresetsV12';
   var OUTDOOR_STORAGE_KEY = 'myCamtoolOutdoorV14';
   var ONBOARD_STORAGE_KEY = 'myCamtoolOnboardedV14';
+  var STATE_STORAGE_KEY = 'myCamtoolStateV16';
 
   var EV_LABELS = [
     { ev: 15, name: '맑은 대낮' },
@@ -50,10 +51,15 @@
         locked: false,
         normX: 0.5,
         normY: 0.5,
+        meteringMode: 'spot',
         sceneId: 'standard',
         weatherId: 'sunny',
+        focalMm: 35,
+        subjectM: 2,
+        bgM: 20,
         evComp: 0,
         previewOn: true,
+        zebraOn: false,
         formatId: 'photo_raw',
         targetZone: 5.0,
         anchorEv: 15.0,
@@ -145,6 +151,67 @@
   var meterSaveBlobUrl = null;
   var meterLastZoneHtml = '';
   var meterLastComboHtml = '';
+  var wakeLockSentinel = null;
+
+  function requestWakeLock() {
+    if (!navigator.wakeLock || !navigator.wakeLock.request || document.hidden) return;
+    if (wakeLockSentinel) return;
+    navigator.wakeLock.request('screen').then(function (s) {
+      wakeLockSentinel = s;
+      s.addEventListener('release', function () { wakeLockSentinel = null; });
+    }).catch(function () {});
+  }
+
+  function releaseWakeLock() {
+    if (wakeLockSentinel) {
+      try { wakeLockSentinel.release(); } catch (e) {}
+      wakeLockSentinel = null;
+    }
+  }
+
+  function saveAppState() {
+    try {
+      localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({
+        setupMode: state.setupMode,
+        video: state.video,
+        sharp: state.sharp,
+        backlight: state.backlight,
+        sunCityId: state.sun.cityId,
+        meter: {
+          meteringMode: state.meter.meteringMode,
+          sceneId: state.meter.sceneId,
+          weatherId: state.meter.weatherId,
+          focalMm: state.meter.focalMm,
+          subjectM: state.meter.subjectM,
+          bgM: state.meter.bgM,
+          evComp: state.meter.evComp,
+          previewOn: state.meter.previewOn,
+          zebraOn: state.meter.zebraOn,
+          formatId: state.meter.formatId,
+          targetZone: state.meter.targetZone,
+          anchorEv: state.meter.anchorEv,
+          iso: state.meter.iso,
+          shutterMode: state.meter.shutterMode,
+          ndStops: state.meter.ndStops,
+          purpose: state.meter.purpose
+        }
+      }));
+    } catch (e) {}
+  }
+
+  function restoreAppState() {
+    try {
+      var raw = localStorage.getItem(STATE_STORAGE_KEY);
+      if (!raw) return;
+      var saved = JSON.parse(raw);
+      if (saved.setupMode && VALID_MODES.indexOf(saved.setupMode) !== -1) state.setupMode = saved.setupMode;
+      if (saved.video) Object.assign(state.video, saved.video);
+      if (saved.sharp) Object.assign(state.sharp, saved.sharp);
+      if (saved.backlight) Object.assign(state.backlight, saved.backlight);
+      if (saved.sunCityId) state.sun.cityId = saved.sunCityId;
+      if (saved.meter) Object.assign(state.meter, saved.meter);
+    } catch (e) {}
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -601,6 +668,8 @@
       stopMeterCamera();
     }
     state.view = next;
+    if (next === 'meter' || next === 'tools') requestWakeLock();
+    else releaseWakeLock();
     VALID_VIEWS.forEach(function (v) {
       var el = $('view-' + v);
       if (el) el.hidden = (v !== next);
@@ -678,13 +747,10 @@
       state.meter.selectedFNumber = def.meter.selectedFNumber;
       state.meter.spotA = null;
       syncInputValue($('meter-purpose'), state.meter.purpose);
-      syncPickerTrigger($('meter-purpose'));
       syncInputValue($('meter-iso'), state.meter.iso);
-      syncPickerTrigger($('meter-iso'));
       syncInputValue($('meter-shutter-mode'), state.meter.shutterMode);
-      syncPickerTrigger($('meter-shutter-mode'));
       syncInputValue($('meter-nd'), state.meter.ndStops);
-      syncPickerTrigger($('meter-nd'));
+      syncPickerTriggers();
     } else if (state.view === 'coach') {
       state.coach.goal = 'auto';
       state.coach.filterStops = 0;
@@ -758,7 +824,7 @@
     // Pill label
     var pillText = '적정 노출';
     if (vnd.status === 'exceeds') pillText = vnd.shortfallStops.toFixed(1) + '스톱 부족';
-    else if (vnd.status === 'no_nd') pillText = '필터 빼기';
+    else if (vnd.status === 'none') pillText = '필터 빼기';
     else if (vnd.status === 'below_min') pillText = 'ND 최소 구간';
 
     // Compact 1-line inline tip
@@ -767,8 +833,8 @@
       tipText = 'S-Cinetone 전환 시 f/' + v.aperture + ' 가능' + (vnd.wideAngleCaution ? ' · 35mm X자 주의' : '');
     } else if (vnd.wideAngleCaution) {
       tipText = GEAR.lens.focal_mm[0] + 'mm 광각 · ND 최대 구간 X자 얼룩 주의';
-    } else if (res.cropFactor > 1) {
-      tipText = v.fps + 'p는 Super35 ' + res.cropFactor + '× 크롭 화각입니다.';
+    } else if (res.videoMode && res.videoMode.crop > 1) {
+      tipText = v.fps + 'p는 Super35 ' + res.videoMode.crop + '× 크롭 화각입니다.';
     }
 
     var card = $('c-result');
@@ -803,7 +869,7 @@
     detailParts.push(
       '<details class="compact-details nd-guide-details">' +
         '<summary>표준 고정 ND 환산 참고</summary>' +
-        '<p>필요 감광량: 약 ' + res.neededNdStops.toFixed(1) + '스톱 → 고정 ' + esc(res.nd.label) + ' · ISO ' + res.isoFinalSnapped + '</p>' +
+        '<p>필요 감광량: 약 ' + res.neededNdStops.toFixed(1) + '스톱 → 고정 ' + esc(res.nd.filter.name) + ' · ISO ' + res.isoFinalSnapped + '</p>' +
         fixedNotes +
       '</details>'
     );
@@ -2172,10 +2238,14 @@
       if (document.hidden) {
         stopCompass();
         stopMeterCamera();
+        releaseWakeLock();
+      } else if (state.view === 'meter' || state.view === 'tools') {
+        requestWakeLock();
       }
     });
     window.addEventListener('pagehide', function () {
       stopMeterCamera();
+      releaseWakeLock();
     });
   }
 
@@ -2248,6 +2318,37 @@
     return { viewX: vx, viewY: vy, srcX: sx, srcY: sy };
   }
 
+  function renderMeterZebra(rgba, rw, rh, gain) {
+    var zCanvas = $('meter-zebra-canvas');
+    if (!zCanvas) return;
+    if (!state.meter.zebraOn) {
+      zCanvas.hidden = true;
+      return;
+    }
+    zCanvas.hidden = false;
+    if (zCanvas.width !== rw || zCanvas.height !== rh) {
+      zCanvas.width = rw;
+      zCanvas.height = rh;
+    }
+    var zCtx = zCanvas.getContext('2d');
+    var out = zCtx.createImageData(rw, rh);
+    var d = out.data;
+    var g = gain || 1.0;
+    for (var py = 0; py < rh; py++) {
+      for (var px = 0; px < rw; px++) {
+        var idx = (py * rw + px) * 4;
+        var mx = Math.max(rgba[idx], rgba[idx + 1], rgba[idx + 2]) * g;
+        if (mx >= 245 && ((px + py) % 4 < 2)) {
+          d[idx] = 244;
+          d[idx + 1] = 63;
+          d[idx + 2] = 94;
+          d[idx + 3] = 190;
+        }
+      }
+    }
+    zCtx.putImageData(out, 0, 0);
+  }
+
   function sampleMeterNow() {
     var src = getMeterSourceDimensions();
     if (!src) return;
@@ -2259,7 +2360,7 @@
       ctx.drawImage(src.el, 0, 0, rw, rh);
       var imgData = ctx.getImageData(0, 0, rw, rh);
       var coords = state.meter.sourceNorm || { srcX: state.meter.normX, srcY: state.meter.normY };
-      var patch = Calc.sampleSpotFromRgba(imgData.data, rw, rh, coords.srcX, coords.srcY, 3);
+      var patch = Calc.sampleMeteringModeFromRgba(imgData.data, rw, rh, state.meter.meteringMode, coords.srcX, coords.srcY);
       var zoneRes = Calc.luminanceToZone(patch.yLin, 0.18);
       state.meter.spot = {
         deltaEv: zoneRes.deltaEv,
@@ -2273,8 +2374,11 @@
         yLin: patch.yLin,
         meanR: patch.meanR,
         meanG: patch.meanG,
-        meanB: patch.meanB
+        meanB: patch.meanB,
+        modeLabel: patch.modeLabel || '스팟'
       };
+      var gain = state.meter.previewOn ? Math.pow(2, ((state.meter.targetZone - zoneRes.exactZone) + state.meter.evComp) * 0.55) : 1.0;
+      renderMeterZebra(imgData.data, rw, rh, gain);
       renderMeterReadout();
     } catch (e) {}
   }
@@ -2338,6 +2442,21 @@
   function loadMeterPhotoFile(file) {
     if (!file) return;
     stopMeterCamera();
+    if (file.arrayBuffer && Calc.parsePhotoContainer) {
+      file.arrayBuffer().then(function (buf) {
+        var parsed = Calc.parsePhotoContainer(new Uint8Array(buf));
+        if (parsed && parsed.exif && parsed.exif.found && parsed.exif.ev100 > 0) {
+          state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(parsed.exif.ev100 * 2) / 2));
+          if (parsed.exif.iso > 0) {
+            state.meter.iso = parsed.exif.iso;
+            syncInputValue($('meter-iso'), state.meter.iso);
+            syncPickerTriggers();
+          }
+          showToast('EXIF 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 자동 보정됨');
+          renderMeterView();
+        }
+      }).catch(function () {});
+    }
     var url = URL.createObjectURL(file);
     var img = new Image();
     img.onload = function () {
@@ -2396,9 +2515,26 @@
       }
     }
 
+    document.querySelectorAll('#meter-metering-chips .chip').forEach(function (c) {
+      c.classList.toggle('active', c.getAttribute('data-mmode') === state.meter.meteringMode);
+    });
     document.querySelectorAll('#meter-scene-chips .chip').forEach(function (c) {
       c.classList.toggle('active', c.getAttribute('data-mscene') === state.meter.sceneId);
     });
+    document.querySelectorAll('#meter-focal-chips .chip').forEach(function (c) {
+      c.classList.toggle('active', Number(c.getAttribute('data-mfocal')) === state.meter.focalMm);
+    });
+    var bothRow = $('meter-both-row');
+    if (bothRow) bothRow.hidden = (state.meter.sceneId !== 'portrait_both');
+    var zebraBtn = $('btn-meter-zebra');
+    if (zebraBtn) {
+      zebraBtn.classList.toggle('is-on', !!state.meter.zebraOn);
+      zebraBtn.setAttribute('aria-pressed', state.meter.zebraOn ? 'true' : 'false');
+    }
+    var coachCalBtn = $('btn-meter-cal-coach');
+    if (coachCalBtn) {
+      coachCalBtn.hidden = !(state.coach.loaded && state.coach.pixels);
+    }
     document.querySelectorAll('#meter-weather-chips .chip').forEach(function (c) {
       c.classList.toggle('active', c.getAttribute('data-mweather') === state.meter.weatherId);
     });
@@ -2466,20 +2602,27 @@
       }
     }
 
-    var guide = Calc.buildSceneWeatherGuidance({ sceneId: m.sceneId, weatherId: m.weatherId }, GEAR);
+    var guide = Calc.buildSceneWeatherGuidance({
+      sceneId: m.sceneId,
+      weatherId: m.weatherId,
+      focalMm: m.focalMm,
+      subjectM: m.subjectM,
+      bgM: m.bgM
+    }, GEAR);
+    var effectivePrefF = (m.sceneId === 'portrait_both' && guide.bothSharpF) ? guide.bothSharpF : m.selectedFNumber;
     var opt = Calc.optimizeColorZoneExposure({
       formatId: m.formatId,
       purpose: m.purpose,
       anchorEv: m.anchorEv,
       targetZone: m.targetZone,
       evComp: m.evComp,
-      focalMm: guide.scene.preferredFocalMm,
+      focalMm: m.focalMm || guide.scene.preferredFocalMm,
       spotA: m.spotA || spot,
       spotB: m.spotA ? spot : null,
       iso: m.iso,
       ndStops: m.ndStops,
       shutterMode: m.shutterMode,
-      selectedFNumber: m.selectedFNumber
+      selectedFNumber: effectivePrefF
     }, GEAR);
 
     var preview = Calc.computeMeterPreviewCss({
@@ -2559,10 +2702,22 @@
     if (comboEl) {
       var comboHtml = opt.ladder.combos.map(function (c) {
         var isSel = Math.abs(c.fNumber - sel.fNumber) < 0.05;
+        var sText = c.shutterLabel;
+        var outCls = !c.inRange ? ' is-out' : '';
+        if (opt.videoInfo) {
+          var vCheck = Calc.solveVideoNd({ fps: 24, fNumber: c.fNumber, profile: 'slog3', baseIso: m.iso, sceneEv: opt.ladder.targetEv100 }, GEAR);
+          if (vCheck && vCheck.myVnd && vCheck.myVnd.status === 'in_range') {
+            sText = '1/50·ND' + vCheck.myVnd.dialStops.toFixed(1);
+            outCls = '';
+          } else {
+            sText = '1/50·초과';
+            outCls = ' is-out';
+          }
+        }
         return (
-          '<button type="button" class="meter-combo-btn' + (isSel ? ' is-selected' : '') + (!c.inRange ? ' is-out' : '') + '" data-mf="' + c.fNumber + '">' +
+          '<button type="button" class="meter-combo-btn' + (isSel ? ' is-selected' : '') + outCls + '" data-mf="' + c.fNumber + '">' +
             '<span class="meter-combo-f">' + esc(c.fLabel) + '</span>' +
-            '<span class="meter-combo-s">' + esc(c.shutterLabel) + '</span>' +
+            '<span class="meter-combo-s">' + esc(sText) + '</span>' +
           '</button>'
         );
       }).join('');
@@ -2571,6 +2726,7 @@
         comboEl.innerHTML = comboHtml;
       }
     }
+    saveAppState();
 
     var abBar = $('meter-ab-bar');
     var abText = $('meter-ab-text');
@@ -2583,7 +2739,7 @@
       if (m.spotA) {
         var dr = Calc.evaluateMeterContrast(m.spotA, spot, m.formatId === 'video_slog3' ? 'video_slog3' : 'photo_raw', GEAR);
         abBar.hidden = false;
-        abText.textContent = 'A↔B 명암차 ' + dr.stopDiff.toFixed(1) + '스톱 · ' + dr.evaluation.headline;
+        abText.textContent = 'A↔B 명암차 ' + dr.stopDiff.toFixed(1) + '스톱 · ' + (dr.evaluation.verdictLabel || '확인');
       } else {
         abBar.hidden = true;
       }
@@ -2821,13 +2977,83 @@
         if (state.meter.formatId === 'video_slog3' && state.meter.iso < GEAR.camera.slog3_min_iso.value) {
           state.meter.iso = GEAR.camera.slog3_min_iso.value;
           syncInputValue($('meter-iso'), state.meter.iso);
-          syncPickerTrigger($('meter-iso'));
+          syncPickerTriggers();
         } else if (prevFmt === 'video_slog3' && state.meter.formatId !== 'video_slog3' && state.meter.iso === GEAR.camera.slog3_min_iso.value) {
           state.meter.iso = GEAR.camera.iso_photo.native[0];
           syncInputValue($('meter-iso'), state.meter.iso);
-          syncPickerTrigger($('meter-iso'));
+          syncPickerTriggers();
         }
         renderMeterView();
+      });
+    }
+
+    var meteringChips = $('meter-metering-chips');
+    if (meteringChips) {
+      meteringChips.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip');
+        if (!b) return;
+        state.meter.meteringMode = b.getAttribute('data-mmode');
+        sampleMeterNow();
+        renderMeterView();
+      });
+    }
+
+    var focalChips = $('meter-focal-chips');
+    if (focalChips) {
+      focalChips.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip');
+        if (!b) return;
+        state.meter.focalMm = Number(b.getAttribute('data-mfocal'));
+        renderMeterView();
+      });
+    }
+
+    var subMEl = $('meter-sub-m');
+    if (subMEl) subMEl.addEventListener('input', function (e) {
+      var v = parseFloat(e.target.value);
+      if (v > 0) { state.meter.subjectM = v; renderMeterView(); }
+    });
+    var bgMEl = $('meter-bg-m');
+    if (bgMEl) bgMEl.addEventListener('input', function (e) {
+      var v = parseFloat(e.target.value);
+      if (v > state.meter.subjectM) { state.meter.bgM = v; renderMeterView(); }
+    });
+
+    var zebraToggle = $('btn-meter-zebra');
+    if (zebraToggle) {
+      zebraToggle.addEventListener('click', function () {
+        state.meter.zebraOn = !state.meter.zebraOn;
+        sampleMeterNow();
+        renderMeterView();
+      });
+    }
+
+    var calApply = $('btn-meter-cal-apply');
+    if (calApply) {
+      calApply.addEventListener('click', function () {
+        var f = Number($('meter-cal-f') ? $('meter-cal-f').value : 2.8);
+        var ss = Number($('meter-cal-ss') ? $('meter-cal-ss').value : 0.002);
+        var ev = Calc.ev100(f, ss, state.meter.iso, state.meter.ndStops);
+        if (isFinite(ev)) {
+          state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 10) / 10));
+          showToast('a7C II 다이얼 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 보정됨');
+          renderMeterView();
+        }
+      });
+    }
+
+    var calCoach = $('btn-meter-cal-coach');
+    if (calCoach) {
+      calCoach.addEventListener('click', function () {
+        if (!state.coach.loaded || !state.coach.pixels) return;
+        var ev = (state.coach.exif && state.coach.exif.ev100 > 0) ? state.coach.exif.ev100 : null;
+        if (ev) {
+          state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 10) / 10));
+          showToast('사진 코치 EV ' + state.meter.anchorEv.toFixed(1) + ' 가져옴');
+          renderMeterView();
+        } else {
+          showToast('사진 코치에 EXIF 노출 정보가 없습니다');
+        }
       });
     }
 
@@ -2844,7 +3070,7 @@
         state.meter.purpose = scene.purpose;
         state.meter.selectedFNumber = scene.preferredF;
         syncInputValue($('meter-purpose'), scene.purpose);
-        syncPickerTrigger($('meter-purpose'));
+        syncPickerTriggers();
         renderMeterView();
       });
     }
@@ -2930,10 +3156,13 @@
     var toVideoBtn = $('btn-meter-to-video');
     if (toVideoBtn) {
       toVideoBtn.addEventListener('click', function () {
-        state.video.ev = Math.max(4, Math.min(17, Math.round(state.meter.anchorEv * 2) / 2));
+        var ev = state.meter.anchorEv + state.meter.spot.deltaEv - (state.meter.targetZone - 5) - state.meter.evComp;
+        state.video.ev = Math.max(4, Math.min(17, Math.round(ev * 2) / 2));
+        state.video.profile = state.meter.formatId === 'video_slog3' ? 'slog3' : 'std';
+        if (state.meter.selectedFNumber) state.video.aperture = state.meter.selectedFNumber;
         setView('setup');
         setSetupMode('video');
-        showToast('기준 EV를 영상 24p 탭에 적용했습니다');
+        showToast('측광 EV(' + state.video.ev.toFixed(1) + ')를 영상 24p 탭에 적용했습니다');
       });
     }
 
@@ -2991,13 +3220,14 @@
   }
 
   function init() {
+    restoreAppState();
     populateDynamicSelects();
     initOutdoorMode();
     initOnboarding();
     bindNumericFocusGuards();
     wireEvents();
     setView('setup');
-    setSetupMode('video');
+    setSetupMode(state.setupMode || 'video');
     registerSw();
   }
 

@@ -1890,6 +1890,54 @@ html.is-outdoor .seg-thumb {
   display: block;
 }
 
+#meter-zebra-canvas {
+  pointer-events: none;
+  z-index: 2;
+}
+
+.meter-both-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.meter-dist-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.meter-dist-field input {
+  width: 64px;
+  text-align: right;
+}
+
+.meter-bridge-row {
+  display: grid;
+}
+
+.meter-calib-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
+}
+
+.meter-calib-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+
 .meter-vf-top {
   position: absolute;
   top: 10px;

@@ -1275,7 +1275,9 @@
         }
       : videoShutterForFps(fps, opts.shutterAngle || 180);
 
-    var baseIso = profile === 'slog3' ? g.camera.slog3_min_iso.value : g.camera.iso_video.native[0];
+    var baseIso = (typeof opts.baseIso === 'number' && opts.baseIso > 0)
+      ? opts.baseIso
+      : (profile === 'slog3' ? g.camera.slog3_min_iso.value : g.camera.iso_video.native[0]);
     var evCamAtBase = ev100(fNumber, shutterInfo.shutterSec, baseIso, 0);
     var neededNdStops = sceneEv - evCamAtBase;
 
@@ -3312,6 +3314,125 @@
     };
   }
 
+  var SONY_METERING_MODES = [
+    { id: 'spot', label: '스팟', desc: '탭한 1점만 정밀 측광' },
+    { id: 'multi', label: '멀티', desc: '화면 전체 균형 분할 측광' },
+    { id: 'center', label: '중앙 중점', desc: '화면 중앙(65%) 중심 측광' },
+    { id: 'highlight', label: '하이라이트 중점', desc: '가장 밝은 하늘·하이라이트 보존' },
+    { id: 'average', label: '전체 평균', desc: '화면 전체 균일 평균' }
+  ];
+
+  function sampleMeteringModeFromRgba(rgba, width, height, modeId, normX, normY) {
+    var mId = modeId || 'spot';
+    if (mId === 'spot' || !rgba || !width || !height) {
+      var sp = sampleSpotFromRgba(rgba, width, height, normX, normY, 3);
+      sp.modeId = 'spot';
+      sp.modeLabel = '스팟';
+      return sp;
+    }
+
+    var sumLr = 0, sumLg = 0, sumLb = 0, sumW = 0;
+    var sumR = 0, sumG = 0, sumB = 0;
+    var clipR = 0, clipG = 0, clipB = 0;
+    var count = 0;
+    var lumList = mId === 'highlight' ? [] : null;
+    var cx = (width - 1) * 0.5;
+    var cy = (height - 1) * 0.5;
+    var maxDist = Math.sqrt(cx * cx + cy * cy) || 1;
+    var step = (width * height > 20000) ? 2 : 1;
+
+    for (var py = 0; py < height; py += step) {
+      var rowOff = py * width * 4;
+      for (var px = 0; px < width; px += step) {
+        var idx = rowOff + px * 4;
+        var r = clampByte(rgba[idx]);
+        var g = clampByte(rgba[idx + 1]);
+        var b = clampByte(rgba[idx + 2]);
+        var lr = SRGB_TO_LIN_LUT[r];
+        var lg = SRGB_TO_LIN_LUT[g];
+        var lb = SRGB_TO_LIN_LUT[b];
+
+        if (mId === 'highlight') {
+          var pyLin = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+          lumList.push({ yLin: pyLin, r: r, g: g, b: b });
+        } else {
+          var w = 1.0;
+          if (mId === 'center') {
+            var dx = px - cx;
+            var dy = py - cy;
+            var dist = Math.sqrt(dx * dx + dy * dy) / maxDist;
+            w = dist <= 0.42 ? 2.6 : 0.6;
+          } else if (mId === 'multi') {
+            var nx = px / width;
+            var ny = py / height;
+            var inMidX = nx >= 0.2 && nx <= 0.8;
+            var inMidY = ny >= 0.2 && ny <= 0.8;
+            w = (inMidX && inMidY) ? 1.5 : 0.85;
+          }
+          sumLr += lr * w;
+          sumLg += lg * w;
+          sumLb += lb * w;
+          sumR += r * w;
+          sumG += g * w;
+          sumB += b * w;
+          sumW += w;
+        }
+        if (r >= 248) clipR++;
+        if (g >= 248) clipG++;
+        if (b >= 248) clipB++;
+        count++;
+      }
+    }
+
+    if (count === 0) count = 1;
+    var yLin, meanR, meanG, meanB;
+    if (mId === 'highlight' && lumList.length > 0) {
+      lumList.sort(function (a, b) { return a.yLin - b.yLin; });
+      var startIdx = Math.max(0, Math.floor(lumList.length * 0.90));
+      var endIdx = Math.min(lumList.length - 1, Math.floor(lumList.length * 0.98));
+      var hSumY = 0, hR = 0, hG = 0, hB = 0, hCnt = 0;
+      for (var hi = startIdx; hi <= endIdx; hi++) {
+        hSumY += lumList[hi].yLin;
+        hR += lumList[hi].r;
+        hG += lumList[hi].g;
+        hB += lumList[hi].b;
+        hCnt++;
+      }
+      if (hCnt === 0) hCnt = 1;
+      yLin = hSumY / hCnt;
+      meanR = Math.round(hR / hCnt);
+      meanG = Math.round(hG / hCnt);
+      meanB = Math.round(hB / hCnt);
+    } else {
+      if (sumW === 0) sumW = 1;
+      yLin = 0.2126 * (sumLr / sumW) + 0.7152 * (sumLg / sumW) + 0.0722 * (sumLb / sumW);
+      meanR = Math.round(sumR / sumW);
+      meanG = Math.round(sumG / sumW);
+      meanB = Math.round(sumB / sumW);
+    }
+
+    var clipped = [];
+    if (meanR >= 245 || clipR / count >= 0.15) clipped.push('R');
+    if (meanG >= 245 || clipG / count >= 0.15) clipped.push('G');
+    if (meanB >= 245 || clipB / count >= 0.15) clipped.push('B');
+    var modeName = '멀티';
+    for (var mi = 0; mi < SONY_METERING_MODES.length; mi++) {
+      if (SONY_METERING_MODES[mi].id === mId) { modeName = SONY_METERING_MODES[mi].label; break; }
+    }
+    return {
+      yLin: yLin,
+      meanR: meanR,
+      meanG: meanG,
+      meanB: meanB,
+      clipWarn: clipped.length > 0,
+      clippedChannelLabel: clipped.join(''),
+      crushWarn: yLin <= 0.004,
+      pixelCount: count,
+      modeId: mId,
+      modeLabel: modeName
+    };
+  }
+
   function luminanceToZone(yLin, refYLin) {
     var ref = (typeof refYLin === 'number' && isFinite(refYLin) && refYLin > 0) ? refYLin : 0.18;
     var safeY = (typeof yLin === 'number' && isFinite(yLin)) ? Math.max(0.0005, yLin) : 0.18;
@@ -3362,7 +3483,7 @@
     var diffLimit = diffractionLimitFNumber(g);
     var handheldLimitSec = 1 / Math.max(g.lens.focal_mm[0], focalMm);
 
-    var baseApList = [2.8, 4, 5.6, 8, 11, 16, 22];
+    var baseApList = [2.8, 4, 5.6, 8, 10, 11, 16, 22];
     var minLensF = g.lens.aperture.max; // widest (smallest f-number)
     var maxLensF = g.lens.aperture.min; // narrowest (largest f-number)
     var apList = baseApList.filter(function (f) {
@@ -3552,7 +3673,7 @@
       var vndTxt = (vnd && vnd.myVnd && vnd.myVnd.status === 'in_range')
         ? ('VND ' + vnd.myVnd.dialStops.toFixed(1) + '스톱' + (vndDisp && vndDisp.vndVal ? ' (' + vndDisp.vndVal + ')' : ''))
         : (vnd && vnd.myVnd && vnd.myVnd.status === 'exceeds'
-          ? ('VND 최대 초과 — f/' + (vnd.myVnd.stopDown ? vnd.myVnd.stopDown.fNumber : '11') + ' 조이기')
+          ? ('VND 최대 초과 — f/' + (vnd.myVnd.stopDownApertureSnapped || '11') + ' 조이기')
           : 'VND 조절');
       videoInfo = {
         shutterLabel: '1/50',
@@ -3660,16 +3781,27 @@
     var g = getGear(gear);
     var scene = COLOR_SCENE_MODES[o.sceneId] || COLOR_SCENE_MODES.standard;
     var weather = WEATHER_PRESETS[o.weatherId] || WEATHER_PRESETS.sunny;
+    var focalMm = (typeof o.focalMm === 'number' && isFinite(o.focalMm) && o.focalMm > 0)
+      ? o.focalMm
+      : scene.preferredFocalMm;
+    var subjectM = (typeof o.subjectM === 'number' && isFinite(o.subjectM) && o.subjectM > 0) ? o.subjectM : 2.0;
+    var bgM = (typeof o.bgM === 'number' && isFinite(o.bgM) && o.bgM > subjectM) ? o.bgM : 20.0;
     var bothSharpNote = '';
+    var bothSharpF = null;
     if (scene.id === 'portrait_both') {
-      var sharp = solveBothSharp(g.lens.focal_mm[0], 2.0, 20.0, g.defaults.coc_mm, g, 1.0);
+      var sharp = solveBothSharp(focalMm, subjectM, bgM, g.defaults.coc_mm, g, 1.0);
       if (sharp && sharp.valid && sharp.achievable) {
-        bothSharpNote = g.lens.focal_mm[0] + 'mm 기준 2m+20m 동시 선명: 초점 ' + sharp.focusM.toFixed(1) + 'm · f/' + sharp.recommendedFNumber;
+        bothSharpF = sharp.recommendedFNumber;
+        bothSharpNote = focalMm + 'mm 기준 ' + subjectM + 'm+' + bgM + 'm 동시 선명: 초점 ' + sharp.focusM.toFixed(1) + 'm · f/' + sharp.recommendedFNumber;
+      } else if (sharp && sharp.valid && !sharp.achievable) {
+        bothSharpNote = focalMm + 'mm 기준 f/22 초과 — 초점거리를 35mm로 넓히거나 거리를 벌리세요';
       }
     }
     return {
       scene: scene,
       weather: weather,
+      focalMm: focalMm,
+      bothSharpF: bothSharpF,
       bothSharpNote: bothSharpNote,
       summaryLine: scene.label + ' · ' + weather.label + ' (' + weather.wbHint + ' · ' + weather.filterHint + ')'
     };
@@ -3733,8 +3865,10 @@
     COLOR_SUBJECT_PRESETS: COLOR_SUBJECT_PRESETS,
     COLOR_SCENE_MODES: COLOR_SCENE_MODES,
     WEATHER_PRESETS: WEATHER_PRESETS,
+    SONY_METERING_MODES: SONY_METERING_MODES,
     srgbRgbToLuminance: srgbRgbToLuminance,
     sampleSpotFromRgba: sampleSpotFromRgba,
+    sampleMeteringModeFromRgba: sampleMeteringModeFromRgba,
     luminanceToZone: luminanceToZone,
     computeZoneExposureLadder: computeZoneExposureLadder,
     optimizeColorZoneExposure: optimizeColorZoneExposure,

@@ -354,17 +354,19 @@
         </p>
       </div>
 
-      <input type="file" id="meter-photo-input" accept="image/*" hidden>
+      <input type="file" id="meter-photo-input" accept=".arw,.ARW,.heic,.HEIC,.heif,.HEIF,image/heic,image/heif,image/jpeg,image/png,image/webp,image/*" hidden>
 
       <div class="meter-stage" id="meter-stage" hidden>
         <div class="meter-vf-col">
           <div class="meter-vf-wrap" id="meter-vf-wrap">
             <video id="meter-video" playsinline autoplay muted></video>
             <canvas id="meter-freeze-canvas" hidden></canvas>
+            <canvas id="meter-zebra-canvas" hidden></canvas>
 
             <div class="meter-vf-top">
               <span class="meter-mode-pill" id="meter-mode-pill">실시간 컬러</span>
               <div class="meter-vf-top-btns">
+                <button type="button" class="meter-vf-mini-btn" id="btn-meter-zebra" aria-pressed="false">지브라</button>
                 <button type="button" class="meter-vf-mini-btn is-on" id="btn-meter-preview-toggle" aria-pressed="true">미리보기 ON</button>
                 <button type="button" class="meter-vf-mini-btn" id="btn-meter-photo-reopen" title="사진 불러오기">사진</button>
               </div>
@@ -394,12 +396,38 @@
           </div>
 
           <div class="meter-chip-group">
+            <span class="meter-group-label">측광 모드 (a7C II)</span>
+            <div class="chip-row" id="meter-metering-chips">
+              <button type="button" class="chip active" data-mmode="spot">스팟</button>
+              <button type="button" class="chip" data-mmode="multi">멀티</button>
+              <button type="button" class="chip" data-mmode="center">중앙</button>
+              <button type="button" class="chip" data-mmode="highlight">하이라이트</button>
+              <button type="button" class="chip" data-mmode="average">평균</button>
+            </div>
+          </div>
+
+          <div class="meter-chip-group">
             <span class="meter-group-label">장면 · 목적 (a7C II 추천 세팅 자동 적용)</span>
             <div class="chip-row" id="meter-scene-chips">
               <button type="button" class="chip" data-mscene="landscape_sky">하늘·산 풍경</button>
               <button type="button" class="chip" data-mscene="portrait_subject">인물 살리기</button>
               <button type="button" class="chip" data-mscene="portrait_both">인물+배경 둘 다</button>
               <button type="button" class="chip active" data-mscene="standard">자유 측광</button>
+            </div>
+          </div>
+
+          <div class="meter-both-row" id="meter-both-row" hidden>
+            <label class="meter-dist-field"><span>인물(m)</span><input type="number" id="meter-sub-m" class="clean-input" min="0.3" max="30" step="0.5" value="2"></label>
+            <label class="meter-dist-field"><span>배경(m)</span><input type="number" id="meter-bg-m" class="clean-input" min="1" max="500" step="1" value="20"></label>
+          </div>
+
+          <div class="meter-chip-group">
+            <span class="meter-group-label">초점거리 (Tamron 35–100mm)</span>
+            <div class="chip-row" id="meter-focal-chips">
+              <button type="button" class="chip active" data-mfocal="35">35mm</button>
+              <button type="button" class="chip" data-mfocal="50">50mm</button>
+              <button type="button" class="chip" data-mfocal="70">70mm</button>
+              <button type="button" class="chip" data-mfocal="100">100mm</button>
             </div>
           </div>
 
@@ -445,8 +473,11 @@
             <div class="meter-ab-text" id="meter-ab-text">A↔B 명암차 0.0스톱</div>
             <div class="meter-ab-actions">
               <button type="button" class="chip" id="btn-meter-to-backlight">역광 탭으로</button>
-              <button type="button" class="chip" id="btn-meter-to-video">영상 EV 적용</button>
             </div>
+          </div>
+
+          <div class="meter-bridge-row">
+            <button type="button" class="secondary-btn" id="btn-meter-to-video">현재 측광 EV → 세팅(영상 24p) 적용</button>
           </div>
 
           <div class="meter-actions">
@@ -476,6 +507,30 @@
                 <button type="button" class="chip" data-mev="13">구름 13</button>
                 <button type="button" class="chip" data-mev="10.5">노을 10.5</button>
                 <button type="button" class="chip" data-mev="8">실내 8</button>
+              </div>
+              <div class="meter-calib-box">
+                <span class="meter-group-label">a7C II 현재 다이얼로 기준 EV 실측 보정</span>
+                <div class="meter-calib-row">
+                  <select id="meter-cal-f" class="sr-select" aria-hidden="true" tabindex="-1">
+                    <option value="2.8" selected>f/2.8</option>
+                    <option value="4">f/4</option>
+                    <option value="5.6">f/5.6</option>
+                    <option value="8">f/8</option>
+                    <option value="11">f/11</option>
+                  </select>
+                  <button type="button" class="picker-trigger" data-picker-for="meter-cal-f" data-picker-title="기준 조리개" data-picker-layout="grid"><span class="picker-val">f/2.8</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+                  <select id="meter-cal-ss" class="sr-select" aria-hidden="true" tabindex="-1">
+                    <option value="0.02">1/50</option>
+                    <option value="0.008">1/125</option>
+                    <option value="0.004">1/250</option>
+                    <option value="0.002" selected>1/500</option>
+                    <option value="0.001">1/1000</option>
+                    <option value="0.0005">1/2000</option>
+                  </select>
+                  <button type="button" class="picker-trigger" data-picker-for="meter-cal-ss" data-picker-title="기준 셔터" data-picker-layout="grid"><span class="picker-val">1/500</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+                  <button type="button" class="step-btn" id="btn-meter-cal-apply">EV 보정</button>
+                </div>
+                <button type="button" class="secondary-btn" id="btn-meter-cal-coach" hidden>사진 코치 측정 EV 가져오기</button>
               </div>
               <div class="fine-row">
                 <span class="fine-label">촬영 목적</span>
