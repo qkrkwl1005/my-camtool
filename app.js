@@ -179,6 +179,7 @@
         sharp: sharpCopy,
         backlight: state.backlight,
         sunCityId: state.sun.cityId,
+        calc: state.calc,
         meter: {
           meteringMode: state.meter.meteringMode,
           sceneId: state.meter.sceneId,
@@ -224,6 +225,7 @@
           }
         }
       }
+      if (saved.calc) Object.assign(state.calc, saved.calc);
       if (saved.meter) Object.assign(state.meter, saved.meter);
     } catch (e) {}
   }
@@ -752,10 +754,15 @@
       else if (state.setupMode === 'sharp') state.sharp = def.sharp;
       else state.backlight = def.backlight;
     } else if (state.view === 'meter') {
+      state.meter.meteringMode = def.meter.meteringMode;
       state.meter.sceneId = def.meter.sceneId;
       state.meter.weatherId = def.meter.weatherId;
+      state.meter.focalMm = def.meter.focalMm;
+      state.meter.subjectM = def.meter.subjectM;
+      state.meter.bgM = def.meter.bgM;
       state.meter.evComp = def.meter.evComp;
       state.meter.previewOn = def.meter.previewOn;
+      state.meter.zebraOn = def.meter.zebraOn;
       state.meter.formatId = def.meter.formatId;
       state.meter.targetZone = def.meter.targetZone;
       state.meter.anchorEv = def.meter.anchorEv;
@@ -769,6 +776,8 @@
       syncInputValue($('meter-iso'), state.meter.iso);
       syncInputValue($('meter-shutter-mode'), state.meter.shutterMode);
       syncInputValue($('meter-nd'), state.meter.ndStops);
+      syncInputValue($('meter-sub-m'), state.meter.subjectM);
+      syncInputValue($('meter-bg-m'), state.meter.bgM);
       syncPickerTriggers();
     } else if (state.view === 'coach') {
       state.coach.goal = 'auto';
@@ -780,6 +789,16 @@
       stopCompass();
       state.sun = def.sun;
       state.calc = def.calc;
+      syncInputValue($('d-exp-mode'), state.calc.expMode);
+      syncInputValue($('d-exp-solve'), state.calc.solveFor);
+      syncInputValue($('d-exp-aperture'), state.calc.ap);
+      syncInputValue($('d-exp-nd'), state.calc.ndStops);
+      syncInputValue($('d-exp-profile'), state.calc.movieProfile);
+      syncInputValue($('d-exp-fps'), state.calc.movieFps);
+      syncInputValue($('d-dof-aperture'), state.calc.dofAp);
+      syncInputValue($('d-dof-crop'), state.calc.dofCrop);
+      syncInputValue($('d-fov-aspect'), state.calc.fovAspect);
+      syncInputValue($('d-fov-crop'), state.calc.fovCrop);
       syncDExpModeOptions();
     }
 
@@ -936,19 +955,24 @@
     var pillText = hasErr ? '불가 · 조정 필요' : (hasWarn ? '회절 주의' : '촬영 가능');
 
     var focusStr = res.focusM ? res.focusM.toFixed(1) + 'm' : '-';
-    var headline = res.achievable
-      ? ('초점 ' + focusStr + ' · f/' + res.recommendedFNumber)
-      : ('불가 · 필요 f/' + (res.requiredFNumber ? res.requiredFNumber.toFixed(1) : '?'));
+    var headline = !res.valid
+      ? '거리 입력 오류 · 배경 > 인물'
+      : (res.achievable
+        ? ('초점 ' + focusStr + ' · f/' + res.recommendedFNumber)
+        : ('불가 · 필요 f/' + (res.requiredFNumber ? res.requiredFNumber.toFixed(1) : '?')));
 
-    var nearStr = (res.achievable && res.dofCheck && isFinite(res.dofCheck.nearM)) ? res.dofCheck.nearM.toFixed(1) + 'm' : (res.achievable ? s.sub + 'm' : '-');
-    var farStr = (res.achievable && res.dofCheck) ? (isFinite(res.dofCheck.farM) ? res.dofCheck.farM.toFixed(1) + 'm' : '∞') : '-';
+    var nearStr = (res.valid && res.achievable && res.dofCheck && isFinite(res.dofCheck.nearM)) ? res.dofCheck.nearM.toFixed(1) + 'm' : (res.achievable ? s.sub + 'm' : '-');
+    var farStr = (res.valid && res.achievable && res.dofCheck) ? (isFinite(res.dofCheck.farM) ? res.dofCheck.farM.toFixed(1) + 'm' : '∞') : '-';
     var maxSpan = isFinite(s.bg) ? Math.max(s.bg * 1.25, 12) : 25;
     var leftPct = Math.max(4, Math.min(60, (s.sub / maxSpan) * 100));
     var rightPct = isFinite(s.bg) ? Math.max(leftPct + 14, Math.min(96, (s.bg / maxSpan) * 100)) : 100;
 
-    var tipText = res.achievable
-      ? (isFinite(s.bg) ? ('사람과 배경 사이 ' + focusStr + ' 지점에 초점을 맞추세요.') : ('과초점 원리로 ' + focusStr + '에 맞추면 배경까지 선명합니다.'))
-      : (res.alternatives && res.alternatives[0] ? res.alternatives[0] : (res.warnings && res.warnings[0] ? res.warnings[0].message : '화각을 넓히거나 거리를 벌려주세요.'));
+    var hasMinFocusErr = res.warnings && res.warnings.some(function (w) { return w.code === 'BELOW_MIN_FOCUS'; });
+    var tipText = (!res.valid || hasMinFocusErr)
+      ? (res.warnings && res.warnings[0] ? res.warnings[0].message : '거리를 다시 확인해 주세요.')
+      : (res.achievable
+        ? (isFinite(s.bg) ? ('사람과 배경 사이 ' + focusStr + ' 지점에 초점을 맞추세요.') : ('과초점 원리로 ' + focusStr + '에 맞추면 배경까지 선명합니다.'))
+        : (res.alternatives && res.alternatives[0] ? res.alternatives[0] : '화각을 넓히거나 거리를 벌려주세요.'));
 
     var card = $('b-result');
     card.className = 'answer-card answer-sharp ' + statusCls;
@@ -1152,6 +1176,15 @@
         iso: targetIso,
         mode: 'photo_mech'
       }, GEAR);
+      if (solvedShutter && solvedShutter.warnings && solvedShutter.warnings.some(function (w) { return w.code === 'SHUTTER_OUT_OF_RANGE'; })) {
+        solvedShutter = Calc.solveExposure({
+          solveFor: 'shutter',
+          ev: measuredSceneEv,
+          fNumber: targetF,
+          iso: targetIso,
+          mode: 'photo_elec'
+        }, GEAR);
+      }
       var targetShutter = (solvedShutter && solvedShutter.snappedShutter)
         ? solvedShutter.snappedShutter
         : Calc.snapShutter(effectiveExif.shutterSec, Calc.getShutterStepsForMode('photo_mech', GEAR));
@@ -1509,6 +1542,7 @@
 
   function renderSunView() {
     var su = state.sun;
+    if (!su.compassActive) saveAppState();
     var parts = (su.dateStr || todayIso()).split('-');
     var res = Calc.evaluateSunAndCpl({
       lat: su.lat,
@@ -2429,8 +2463,16 @@
     if (!src) return;
     var ctx = ensureMeterReadCanvas();
     if (!ctx) return;
-    var rw = meterReadCanvas.width;
-    var rh = meterReadCanvas.height;
+    var wrap = $('meter-vf-wrap');
+    var rect = wrap ? wrap.getBoundingClientRect() : null;
+    var vw = (rect && rect.width > 0) ? Math.round(rect.width) : 320;
+    var vh = (rect && rect.height > 0) ? Math.round(rect.height) : 200;
+    var rw = 160;
+    var rh = Math.max(80, Math.round(rw * (vh / vw)));
+    if (meterReadCanvas.width !== rw || meterReadCanvas.height !== rh) {
+      meterReadCanvas.width = rw;
+      meterReadCanvas.height = rh;
+    }
     try {
       // Draw with object-fit: cover crop matching the displayed viewfinder
       var scale = Math.max(rw / src.w, rh / src.h);
@@ -2553,7 +2595,9 @@
       img.src = imgUrl;
     };
 
-    var headSlice = file.slice ? file.slice(0, 4 * 1024 * 1024) : file;
+    var isHeic = /\.(heic|heif)$/i.test(file.name || '') || /heic|heif/i.test(file.type || '');
+    var sliceLimit = isHeic ? (16 * 1024 * 1024) : (4 * 1024 * 1024);
+    var headSlice = file.slice ? file.slice(0, sliceLimit) : file;
     if (headSlice.arrayBuffer && Calc.parsePhotoContainer) {
       headSlice.arrayBuffer().then(function (buf) {
         var bytes = new Uint8Array(buf);
@@ -2749,7 +2793,8 @@
     if (freezeEl) freezeEl.style.filter = activeFilter;
 
     if (m.zebraOn) {
-      var zGain = m.previewOn ? Math.pow(2, ((m.targetZone - spot.exactZone) + m.evComp - opt.ettrShift) * 0.55) : 1.0;
+      var clampedStop = Math.max(-2.5, Math.min(2.5, (m.targetZone - spot.exactZone) + m.evComp - opt.ettrShift));
+      var zGain = m.previewOn ? Math.pow(2, clampedStop * 0.55) : 1.0;
       renderMeterZebra(getMeterSourceDimensions(), zGain);
     } else {
       renderMeterZebra(null, 1.0);
@@ -2917,9 +2962,12 @@
     if (state.meter.spotA) {
       state.meter.spotA = null;
     } else {
+      var srcCoords = state.meter.sourceNorm || { srcX: state.meter.normX, srcY: state.meter.normY };
       state.meter.spotA = {
         normX: state.meter.normX,
         normY: state.meter.normY,
+        srcX: srcCoords.srcX,
+        srcY: srcCoords.srcY,
         deltaEv: state.meter.spot.deltaEv,
         exactZone: state.meter.spot.exactZone,
         clipWarn: state.meter.spot.clipWarn,
@@ -3007,8 +3055,8 @@
       ctx.stroke();
     }
     if (m.spotA) {
-      var ax = m.spotA.normX * cardW;
-      var ay = m.spotA.normY * photoH;
+      var ax = (typeof m.spotA.srcX === 'number' ? m.spotA.srcX : m.spotA.normX) * cardW;
+      var ay = (typeof m.spotA.srcY === 'number' ? m.spotA.srcY : m.spotA.normY) * photoH;
       ctx.fillStyle = '#38bdf8';
       ctx.beginPath();
       ctx.arc(ax, ay, 10, 0, Math.PI * 2);
