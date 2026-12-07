@@ -43,6 +43,7 @@
     return {
       view: 'setup',
       setupMode: 'video',
+      cplStops: GEAR.filter.cpl_stops.default,
       video: { fps: 24, profile: 'slog3', aperture: 2.8, ev: 15 },
       sharp: { focal: 35, sub: 2, bg: 10, cropMode: 'ff', coc: GEAR.defaults.coc_mm },
       backlight: { mode: 'photo_raw', diff: 5.0 },
@@ -152,6 +153,10 @@
   var meterLastZoneHtml = '';
   var meterLastComboHtml = '';
   var meterCameraGranted = false;
+  var meterTimerId = null;
+  var meterTimerRemaining = 0;
+  var meterTimerTarget = 0;
+  var lastSunWeather = null;
   var wakeLockSentinel = null;
 
   function requestWakeLock() {
@@ -176,6 +181,7 @@
       if (!isFinite(sharpCopy.bg)) sharpCopy.bg = 'inf';
       localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({
         setupMode: state.setupMode,
+        cplStops: state.cplStops,
         video: state.video,
         sharp: sharpCopy,
         backlight: state.backlight,
@@ -209,6 +215,7 @@
       if (!raw) return;
       var saved = JSON.parse(raw);
       if (saved.setupMode && VALID_MODES.indexOf(saved.setupMode) !== -1) state.setupMode = saved.setupMode;
+      if (typeof saved.cplStops === 'number' && saved.cplStops >= 0.5 && saved.cplStops <= 2.5) state.cplStops = saved.cplStops;
       if (saved.video) Object.assign(state.video, saved.video);
       if (saved.sharp) {
         Object.assign(state.sharp, saved.sharp);
@@ -860,7 +867,7 @@
      ========================================================= */
   function renderVideoMode() {
     var v = state.video;
-    var res = Calc.solveVideoNd({ fps: v.fps, fNumber: v.aperture, sceneEv: v.ev, profile: v.profile }, GEAR);
+    var res = Calc.solveVideoNd({ fps: v.fps, fNumber: v.aperture, sceneEv: v.ev, profile: v.profile, cplStops: state.cplStops }, GEAR);
     var disp = Calc.formatTabCDisplay(res, GEAR);
     var vnd = res.myVnd;
 
@@ -1571,8 +1578,9 @@
           '<circle cx="' + cpl1.x.toFixed(1) + '" cy="' + cpl1.y.toFixed(1) + '" r="4" fill="#BAE6FD"/>' +
           '<circle cx="' + cpl2.x.toFixed(1) + '" cy="' + cpl2.y.toFixed(1) + '" r="4" fill="#BAE6FD"/>'
         : '') +
-      '<line x1="' + cx + '" y1="' + cy + '" x2="' + sunP.x.toFixed(1) + '" y2="' + sunP.y.toFixed(1) + '" stroke="#F8FAFC" stroke-width="1.8"/>' +
-      '<circle cx="' + sunP.x.toFixed(1) + '" cy="' + sunP.y.toFixed(1) + '" r="6" fill="#F8FAFC"/>' +
+      '<line x1="' + cx + '" y1="' + cy + '" x2="' + sunP.x.toFixed(1) + '" y2="' + sunP.y.toFixed(1) + '" stroke="#FBBF24" stroke-width="2.2"/>' +
+      '<circle cx="' + sunP.x.toFixed(1) + '" cy="' + sunP.y.toFixed(1) + '" r="6.5" fill="#FBBF24"/>' +
+      '<text x="' + sunP.x.toFixed(1) + '" y="' + (sunP.y - 9).toFixed(1) + '" text-anchor="middle" fill="#FDE68A" font-size="9" font-weight="700">해 ' + Math.round(res.position.azimuthDeg) + '°</text>' +
       headSvg +
       '<circle cx="' + cx + '" cy="' + cy + '" r="3" fill="#BAE6FD"/>' +
     '</svg>';
@@ -1582,14 +1590,19 @@
     var su = state.sun;
     if (!su.compassActive) saveAppState();
     var parts = (su.dateStr || todayIso()).split('-');
+    var yr = Number(parts[0]) || 2026;
+    var mo = Number(parts[1]) || 6;
+    var dy = Number(parts[2]) || 21;
+    var cityObj = Calc.TRAVEL_CITIES.filter(function (c) { return c.id === su.cityId; })[0];
+    var effTz = cityObj ? Calc.effectiveTzOffsetMin(cityObj, yr, mo, dy) : su.tzOffsetMin;
     var res = Calc.evaluateSunAndCpl({
       lat: su.lat,
       lon: su.lon,
-      year: Number(parts[0]) || 2026,
-      month: Number(parts[1]) || 6,
-      day: Number(parts[2]) || 21,
+      year: yr,
+      month: mo,
+      day: dy,
       minutesLocal: su.minutesLocal,
-      tzOffsetMin: su.tzOffsetMin,
+      tzOffsetMin: effTz,
       headingDeg: su.headingDeg
     }, GEAR);
 
@@ -1603,7 +1616,7 @@
     if ($('a-sun-date')) $('a-sun-date').value = su.dateStr;
     syncInputValue($('a-sun-lat'), su.lat.toFixed(4));
     syncInputValue($('a-sun-lon'), su.lon.toFixed(4));
-    syncInputValue($('a-sun-tz'), su.tzOffsetMin);
+    syncInputValue($('a-sun-tz'), effTz);
 
     document.querySelectorAll('#a-sun-city-chips .chip').forEach(function (b) {
       var active = b.getAttribute('data-city') === su.cityId;
@@ -1611,11 +1624,13 @@
       b.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
 
+    var sunDir = Calc.formatCompassKorean(res.position ? res.position.azimuthDeg : 180);
+    var sunAz = Math.round(res.position ? res.position.azimuthDeg : 180);
     var cpl1Dir = Calc.formatCompassKorean(res.cplAz1);
     var cpl2Dir = Calc.formatCompassKorean(res.cplAz2);
     var headline = res.cplActive
-      ? ('CPL 최적: ' + cpl1Dir + ' · ' + cpl2Dir)
-      : (res.phase === 'night' ? '야간 · 해가 진 시각' : '블루아워 · 부드러운 하늘');
+      ? ('해 ' + sunDir + ' ' + sunAz + '° · CPL ' + cpl1Dir + '/' + cpl2Dir)
+      : ('해 ' + sunDir + ' ' + sunAz + '° · ' + (res.phase === 'night' ? '야간' : '블루아워'));
     var tip = res.facing ? res.facing.label : res.cplNote;
     if (su.compassActive && (su.headingDeg === null || (typeof su.compassAccuracy === 'number' && su.compassAccuracy < 0))) {
       tip = '나침반 보정 중 (폰을 8자로 천천히 돌려 주세요)';
@@ -1634,7 +1649,9 @@
         '<div class="sun-compass-box">' + buildCompactCompassSvg(res, su.headingDeg) + '</div>' +
         '<div class="sun-times">' +
           '<div class="sun-time-row"><span class="sun-time-k">일출</span><span class="sun-time-v">' + esc(res.events.sunriseLabel) + '</span></div>' +
-          '<div class="sun-time-row"><span class="sun-time-k">골든아워</span><span class="sun-time-v">' + esc(res.events.goldenEveningStartLabel) + '</span></div>' +
+          '<div class="sun-time-row"><span class="sun-time-k">아침 골든</span><span class="sun-time-v">' + esc(res.events.goldenMorningEndLabel) + '</span></div>' +
+          '<div class="sun-time-row"><span class="sun-time-k">저녁 골든</span><span class="sun-time-v">' + esc(res.events.goldenEveningStartLabel) + '</span></div>' +
+          '<div class="sun-time-row"><span class="sun-time-k">블루아워</span><span class="sun-time-v">' + esc(res.events.blueEveningEndLabel) + '</span></div>' +
           '<div class="sun-time-row"><span class="sun-time-k">일몰</span><span class="sun-time-v">' + esc(res.events.sunsetLabel) + '</span></div>' +
         '</div>' +
       '</div>' +
@@ -2327,6 +2344,46 @@
       showToast('영상 탭에 태양 밝기(EV ' + evGuess + ') 전달됨');
     });
 
+    var sunWeatherBtn = $('btn-sun-weather');
+    if (sunWeatherBtn) {
+      sunWeatherBtn.addEventListener('click', function () {
+        sunWeatherBtn.disabled = true;
+        sunWeatherBtn.textContent = '날씨 불러오는 중…';
+        var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + encodeURIComponent(state.sun.lat.toFixed(4)) +
+          '&longitude=' + encodeURIComponent(state.sun.lon.toFixed(4)) +
+          '&current=weather_code,cloud_cover,temperature_2m,is_day&timezone=auto';
+        fetch(url).then(function (r) { return r.json(); }).then(function (data) {
+          var cur = data && data.current;
+          if (!cur) throw new Error('no-data');
+          var mapped = Calc.mapWeatherToPreset(cur.cloud_cover, cur.weather_code, cur.is_day);
+          lastSunWeather = mapped;
+          var banner = $('sun-weather-banner');
+          var txt = $('sun-weather-text');
+          if (banner && txt) {
+            txt.textContent = Math.round(cur.temperature_2m) + '°C · ' + mapped.label + ' · 추정 EV ' + mapped.ev.toFixed(1);
+            banner.hidden = false;
+          }
+          showToast(mapped.advice);
+        }).catch(function () {
+          showToast('오프라인이거나 날씨 서버 연결 실패 — 직접 날씨를 선택해 주세요');
+        }).finally(function () {
+          sunWeatherBtn.disabled = false;
+          sunWeatherBtn.textContent = '현재 지역 날씨 · 구름량 측정';
+        });
+      });
+    }
+
+    var sunWeatherApply = $('btn-sun-weather-to-meter');
+    if (sunWeatherApply) {
+      sunWeatherApply.addEventListener('click', function () {
+        if (!lastSunWeather) return;
+        state.meter.weatherId = lastSunWeather.weatherId;
+        state.meter.anchorEv = lastSunWeather.ev;
+        setView('meter');
+        showToast('측정된 날씨(' + lastSunWeather.label + ')를 존 측광에 적용했습니다');
+      });
+    }
+
     // Tab 3 Collapsible Manual Calculator (D)
     $('d-subtab-bar').addEventListener('click', function (e) {
       var b = e.target.closest('.seg-btn');
@@ -2516,6 +2573,22 @@
     zCtx.putImageData(frame, 0, 0);
   }
 
+  function renderMeterHistogram(imgData, rw, rh) {
+    var hCanvas = $('meter-hist-canvas');
+    if (!hCanvas || !imgData || !Calc.computeHistogram16) return;
+    var bins = Calc.computeHistogram16(imgData.data, rw, rh);
+    var hCtx = hCanvas.getContext('2d');
+    var w = hCanvas.width;
+    var h = hCanvas.height;
+    hCtx.clearRect(0, 0, w, h);
+    var barW = w / 16;
+    for (var i = 0; i < 16; i++) {
+      var bh = Math.max(2, Math.round(bins[i] * (h - 6)));
+      hCtx.fillStyle = i >= 14 ? 'rgba(244, 63, 94, 0.85)' : (i <= 1 ? 'rgba(148, 163, 184, 0.7)' : 'rgba(125, 211, 252, 0.85)');
+      hCtx.fillRect(Math.round(i * barW + 1), h - bh - 2, Math.max(2, Math.floor(barW - 2)), bh);
+    }
+  }
+
   function sampleMeterNow() {
     var src = getMeterSourceDimensions();
     if (!src) return;
@@ -2542,6 +2615,7 @@
       ctx.clearRect(0, 0, rw, rh);
       ctx.drawImage(src.el, dx, dy, dw, dh);
       var imgData = ctx.getImageData(0, 0, rw, rh);
+      renderMeterHistogram(imgData, rw, rh);
       var patch = Calc.sampleMeteringModeFromRgba(imgData.data, rw, rh, state.meter.meteringMode, state.meter.normX, state.meter.normY);
       var zoneRes = Calc.luminanceToZone(patch.yLin, 0.18);
       state.meter.spot = {
@@ -2717,6 +2791,13 @@
       }
     }
 
+    document.querySelectorAll('#meter-filter-chips .chip').forEach(function (c) {
+      var v = Number(c.getAttribute('data-mnd'));
+      var matchCpl = v > 1.0 && v < 1.5 && state.meter.ndStops > 0.8 && state.meter.ndStops < 1.8;
+      c.classList.toggle('active', matchCpl || Math.abs(v - state.meter.ndStops) < 0.1);
+    });
+    var cplValEl = $('meter-cpl-val');
+    if (cplValEl) cplValEl.textContent = state.cplStops.toFixed(2);
     document.querySelectorAll('#meter-env-presets .chip').forEach(function (c) {
       var pid = c.getAttribute('data-menv');
       var match = Calc.ENV_ONECLICK_PRESETS && Calc.ENV_ONECLICK_PRESETS.filter(function (p) { return p.id === pid; })[0];
@@ -2960,6 +3041,20 @@
       if (comboHtml !== meterLastComboHtml) {
         meterLastComboHtml = comboHtml;
         comboEl.innerHTML = comboHtml;
+      }
+    }
+
+    var timerBar = $('meter-timer-bar');
+    if (timerBar) {
+      var showTimer = !opt.videoInfo && sel.rawShutterSec >= 0.4;
+      timerBar.hidden = !showTimer;
+      if (showTimer && !meterTimerId) {
+        meterTimerTarget = Math.max(0.5, Math.round(sel.rawShutterSec * 10) / 10);
+        meterTimerRemaining = meterTimerTarget;
+        var tLbl = $('meter-timer-label');
+        var tClk = $('meter-timer-clock');
+        if (tLbl) tLbl.textContent = '장노출 타이머 · ' + meterTimerTarget.toFixed(1) + '초 (ND' + m.ndStops + ')';
+        if (tClk) tClk.textContent = meterTimerRemaining.toFixed(1) + 's';
       }
     }
     saveAppState();
@@ -3252,6 +3347,69 @@
           syncPickerTriggers();
         }
         renderMeterView();
+      });
+    }
+
+    var filterChips = $('meter-filter-chips');
+    if (filterChips) {
+      filterChips.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip[data-mnd]');
+        if (!b) return;
+        var v = Number(b.getAttribute('data-mnd'));
+        state.meter.ndStops = (v > 1.0 && v < 1.5) ? state.cplStops : v;
+        syncInputValue($('meter-nd'), state.meter.ndStops);
+        syncPickerTriggers();
+        renderMeterView();
+      });
+    }
+
+    var cplMinus = $('btn-cpl-minus');
+    var cplPlus = $('btn-cpl-plus');
+    if (cplMinus) cplMinus.addEventListener('click', function () {
+      state.cplStops = Math.max(0.8, Math.round((state.cplStops - 0.05) * 100) / 100);
+      if (state.meter.ndStops > 0.8 && state.meter.ndStops < 1.8) state.meter.ndStops = state.cplStops;
+      renderMeterView();
+      saveAppState();
+    });
+    if (cplPlus) cplPlus.addEventListener('click', function () {
+      state.cplStops = Math.min(2.0, Math.round((state.cplStops + 0.05) * 100) / 100);
+      if (state.meter.ndStops > 0.8 && state.meter.ndStops < 1.8) state.meter.ndStops = state.cplStops;
+      renderMeterView();
+      saveAppState();
+    });
+
+    var timerToggle = $('btn-meter-timer-toggle');
+    var timerReset = $('btn-meter-timer-reset');
+    if (timerToggle) {
+      timerToggle.addEventListener('click', function () {
+        if (meterTimerId) {
+          clearInterval(meterTimerId);
+          meterTimerId = null;
+          timerToggle.textContent = '계속';
+          return;
+        }
+        if (meterTimerRemaining <= 0) meterTimerRemaining = meterTimerTarget || 1;
+        timerToggle.textContent = '정지';
+        meterTimerId = setInterval(function () {
+          meterTimerRemaining = Math.max(0, Math.round((meterTimerRemaining - 0.1) * 10) / 10);
+          var tClk = $('meter-timer-clock');
+          if (tClk) tClk.textContent = meterTimerRemaining.toFixed(1) + 's';
+          if (meterTimerRemaining <= 0) {
+            clearInterval(meterTimerId);
+            meterTimerId = null;
+            timerToggle.textContent = '시작';
+            showToast('장노출 촬영 완료!');
+          }
+        }, 100);
+      });
+    }
+    if (timerReset) {
+      timerReset.addEventListener('click', function () {
+        if (meterTimerId) { clearInterval(meterTimerId); meterTimerId = null; }
+        meterTimerRemaining = meterTimerTarget || 1;
+        if (timerToggle) timerToggle.textContent = '시작';
+        var tClk = $('meter-timer-clock');
+        if (tClk) tClk.textContent = meterTimerRemaining.toFixed(1) + 's';
       });
     }
 

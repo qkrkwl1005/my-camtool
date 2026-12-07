@@ -1746,23 +1746,63 @@
   }
 
   var TRAVEL_CITIES = [
-    { id: 'seoul', name: '서울', lat: 37.5665, lon: 126.9780, tzOffsetMin: 540, tzNote: 'UTC+9' },
-    { id: 'jeju', name: '제주', lat: 33.4996, lon: 126.5312, tzOffsetMin: 540, tzNote: 'UTC+9' },
-    { id: 'busan', name: '부산', lat: 35.1796, lon: 129.0756, tzOffsetMin: 540, tzNote: 'UTC+9' },
-    { id: 'gangneung', name: '강릉', lat: 37.7519, lon: 128.8761, tzOffsetMin: 540, tzNote: 'UTC+9' },
-    { id: 'tokyo', name: '도쿄', lat: 35.6762, lon: 139.6503, tzOffsetMin: 540, tzNote: 'UTC+9' },
-    { id: 'osaka', name: '오사카', lat: 34.6937, lon: 135.5023, tzOffsetMin: 540, tzNote: 'UTC+9' },
-    { id: 'sapporo', name: '삿포로', lat: 43.0618, lon: 141.3545, tzOffsetMin: 540, tzNote: 'UTC+9' },
-    { id: 'taipei', name: '타이베이', lat: 25.0330, lon: 121.5654, tzOffsetMin: 480, tzNote: 'UTC+8' },
-    { id: 'bangkok', name: '방콕', lat: 13.7563, lon: 100.5018, tzOffsetMin: 420, tzNote: 'UTC+7' },
-    { id: 'danang', name: '다낭', lat: 16.0544, lon: 108.2022, tzOffsetMin: 420, tzNote: 'UTC+7' },
-    { id: 'paris', name: '파리', lat: 48.8566, lon: 2.3522, tzOffsetMin: 60, tzNote: 'UTC+1 · 서머타임 +2' },
-    { id: 'london', name: '런던', lat: 51.5074, lon: -0.1278, tzOffsetMin: 0, tzNote: 'UTC+0 · 서머타임 +1' },
-    { id: 'rome', name: '로마', lat: 41.9028, lon: 12.4964, tzOffsetMin: 60, tzNote: 'UTC+1 · 서머타임 +2' },
-    { id: 'newyork', name: '뉴욕', lat: 40.7128, lon: -74.0060, tzOffsetMin: -300, tzNote: 'UTC-5 · 서머타임 -4' },
-    { id: 'la', name: '로스앤젤레스', lat: 34.0522, lon: -118.2437, tzOffsetMin: -480, tzNote: 'UTC-8 · 서머타임 -7' },
-    { id: 'sydney', name: '시드니', lat: -33.8688, lon: 151.2093, tzOffsetMin: 600, tzNote: 'UTC+10 · 서머타임 +11' }
+    { id: 'seoul', name: '서울', lat: 37.5665, lon: 126.9780, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'incheon', name: '인천', lat: 37.4563, lon: 126.7052, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'gangneung', name: '강릉', lat: 37.7519, lon: 128.8761, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'sokcho', name: '속초·설악산', lat: 38.2070, lon: 128.5918, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'daejeon', name: '대전', lat: 36.3504, lon: 127.3845, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'daegu', name: '대구', lat: 35.8714, lon: 128.6014, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'gyeongju', name: '경주', lat: 35.8562, lon: 129.2247, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'busan', name: '부산', lat: 35.1796, lon: 129.0756, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'gwangju', name: '광주', lat: 35.1595, lon: 126.8526, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'yeosu', name: '여수', lat: 34.7604, lon: 127.6622, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'jeju', name: '제주', lat: 33.4996, lon: 126.5312, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'tokyo', name: '도쿄', lat: 35.6762, lon: 139.6503, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'osaka', name: '오사카', lat: 34.6937, lon: 135.5023, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'sapporo', name: '삿포로', lat: 43.0618, lon: 141.3545, tzOffsetMin: 540, tzNote: 'UTC+9', dstRule: null },
+    { id: 'taipei', name: '타이베이', lat: 25.0330, lon: 121.5654, tzOffsetMin: 480, tzNote: 'UTC+8', dstRule: null },
+    { id: 'bangkok', name: '방콕', lat: 13.7563, lon: 100.5018, tzOffsetMin: 420, tzNote: 'UTC+7', dstRule: null },
+    { id: 'danang', name: '다낭', lat: 16.0544, lon: 108.2022, tzOffsetMin: 420, tzNote: 'UTC+7', dstRule: null },
+    { id: 'paris', name: '파리', lat: 48.8566, lon: 2.3522, tzOffsetMin: 60, tzNote: 'UTC+1 · 서머타임 +2', dstRule: 'eu' },
+    { id: 'london', name: '런던', lat: 51.5074, lon: -0.1278, tzOffsetMin: 0, tzNote: 'UTC+0 · 서머타임 +1', dstRule: 'eu' },
+    { id: 'rome', name: '로마', lat: 41.9028, lon: 12.4964, tzOffsetMin: 60, tzNote: 'UTC+1 · 서머타임 +2', dstRule: 'eu' },
+    { id: 'newyork', name: '뉴욕', lat: 40.7128, lon: -74.0060, tzOffsetMin: -300, tzNote: 'UTC-5 · 서머타임 -4', dstRule: 'us' },
+    { id: 'la', name: '로스앤젤레스', lat: 34.0522, lon: -118.2437, tzOffsetMin: -480, tzNote: 'UTC-8 · 서머타임 -7', dstRule: 'us' },
+    { id: 'sydney', name: '시드니', lat: -33.8688, lon: 151.2093, tzOffsetMin: 600, tzNote: 'UTC+10 · 서머타임 +11', dstRule: 'au' }
   ];
+
+  function lastSundayOfMonth(year, month) {
+    var d = new Date(Date.UTC(year, month, 0));
+    return d.getUTCDate() - d.getUTCDay();
+  }
+
+  function nthSundayOfMonth(year, month, n) {
+    var firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+    return 1 + ((7 - firstDow) % 7) + (n - 1) * 7;
+  }
+
+  function effectiveTzOffsetMin(city, year, month, day) {
+    if (!city || typeof city.tzOffsetMin !== 'number') return 540;
+    var rule = city.dstRule;
+    if (!rule || !year || !month || !day) return city.tzOffsetMin;
+    var md = month * 100 + day;
+    if (rule === 'eu') {
+      var startEu = 300 + lastSundayOfMonth(year, 3);
+      var endEu = 1000 + lastSundayOfMonth(year, 10);
+      return (md >= startEu && md < endEu) ? city.tzOffsetMin + 60 : city.tzOffsetMin;
+    }
+    if (rule === 'us') {
+      var startUs = 300 + nthSundayOfMonth(year, 3, 2);
+      var endUs = 1100 + nthSundayOfMonth(year, 11, 1);
+      return (md >= startUs && md < endUs) ? city.tzOffsetMin + 60 : city.tzOffsetMin;
+    }
+    if (rule === 'au') {
+      var startAu = 1000 + nthSundayOfMonth(year, 10, 1);
+      var endAu = 400 + nthSundayOfMonth(year, 4, 1);
+      return (md >= startAu || md < endAu) ? city.tzOffsetMin + 60 : city.tzOffsetMin;
+    }
+    return city.tzOffsetMin;
+  }
 
   function normDeg(d) {
     return ((d % 360) + 360) % 360;
@@ -3918,6 +3958,49 @@
     };
   }
 
+  function mapWeatherToPreset(cloudCoverPct, weatherCode, isDay) {
+    var cc = (typeof cloudCoverPct === 'number' && isFinite(cloudCoverPct)) ? Math.max(0, Math.min(100, cloudCoverPct)) : 30;
+    var wc = Number(weatherCode) || 0;
+    var dayFlag = isDay !== 0;
+    if (!dayFlag) {
+      return { weatherId: 'sunset', ev: 8.5, label: '야간/저조도', advice: '삼각대 또는 f/2.8 개방 · 고감도 ISO 권장' };
+    }
+    if (wc >= 51) {
+      return { weatherId: 'cloudy', ev: 11.5, label: '비·흐림 (구름 ' + Math.round(cc) + '%)', advice: '습기 주의 · 채도 +1 및 f/2.8~4 확보' };
+    }
+    if (cc >= 65 || wc === 3 || wc === 45 || wc === 48) {
+      return { weatherId: 'cloudy', ev: 13.0, label: '구름 많음 (' + Math.round(cc) + '%)', advice: '부드러운 확산광 · 인물 피부톤 최적, CPL 효과 약함' };
+    }
+    if (cc >= 25 || wc === 2) {
+      return { weatherId: 'sunny', ev: 14.2, label: '구름 조금 (' + Math.round(cc) + '%)', advice: '맑고 적당한 구름 · CPL 90°로 하늘·구름 대비 강조' };
+    }
+    return { weatherId: 'sunny', ev: 15.0, label: '맑음 (구름 ' + Math.round(cc) + '%)', advice: '강한 햇빛 · 하이라이트 중점(-0.3 EV) + CPL 90° 추천' };
+  }
+
+  function computeHistogram16(rgba, width, height) {
+    var bins = new Array(16);
+    for (var i = 0; i < 16; i++) bins[i] = 0;
+    if (!rgba || !width || !height) return bins;
+    var total = 0;
+    var step = (width * height > 20000) ? 2 : 1;
+    for (var py = 0; py < height; py += step) {
+      var rowOff = py * width * 4;
+      for (var px = 0; px < width; px += step) {
+        var idx = rowOff + px * 4;
+        var y = 0.2126 * rgba[idx] + 0.7152 * rgba[idx + 1] + 0.0722 * rgba[idx + 2];
+        var b = Math.max(0, Math.min(15, Math.floor((y / 256) * 16)));
+        bins[b]++;
+        total++;
+      }
+    }
+    if (total > 0) {
+      var maxBin = 1;
+      for (var k = 0; k < 16; k++) if (bins[k] > maxBin) maxBin = bins[k];
+      for (var m = 0; m < 16; m++) bins[m] = bins[m] / maxBin;
+    }
+    return bins;
+  }
+
   return {
     DEFAULT_GEAR: DEFAULT_GEAR,
     APERTURE_STOPS_THIRD: APERTURE_STOPS_THIRD,
@@ -3986,6 +4069,9 @@
     optimizeColorZoneExposure: optimizeColorZoneExposure,
     evaluateMeterContrast: evaluateMeterContrast,
     computeMeterPreviewCss: computeMeterPreviewCss,
-    buildSceneWeatherGuidance: buildSceneWeatherGuidance
+    buildSceneWeatherGuidance: buildSceneWeatherGuidance,
+    effectiveTzOffsetMin: effectiveTzOffsetMin,
+    mapWeatherToPreset: mapWeatherToPreset,
+    computeHistogram16: computeHistogram16
   };
 });

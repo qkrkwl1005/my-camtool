@@ -374,6 +374,7 @@
 
             <div class="meter-vf-bottom">
               <span class="meter-preview-pill" id="meter-preview-pill">미리보기 0.0 EV · FL</span>
+              <canvas id="meter-hist-canvas" width="96" height="36" aria-label="실시간 휘도 히스토그램"></canvas>
             </div>
 
             <div class="meter-pin-a" id="meter-pin-a" hidden>
@@ -406,11 +407,33 @@
             </div>
           </div>
 
+          <div class="meter-timer-bar" id="meter-timer-bar" hidden>
+            <div class="meter-timer-head">
+              <span class="meter-timer-title" id="meter-timer-label">장노출 타이머 · 4.0초</span>
+              <strong class="meter-timer-clock" id="meter-timer-clock">04.0s</strong>
+            </div>
+            <div class="meter-timer-btns">
+              <button type="button" class="chip" id="btn-meter-timer-toggle">시작</button>
+              <button type="button" class="chip" id="btn-meter-timer-reset">리셋</button>
+            </div>
+          </div>
+
           <div class="meter-actions">
             <button type="button" class="meter-act-btn" id="btn-meter-lock">노출 고정</button>
             <button type="button" class="meter-act-btn" id="btn-meter-spot-a">기준 A</button>
             <button type="button" class="meter-act-btn" id="btn-meter-clear">지우기</button>
             <button type="button" class="meter-act-btn is-save" id="btn-meter-save">저장</button>
+          </div>
+
+          <div class="meter-chip-group">
+            <span class="meter-group-label">앞 필터 장착 (H&amp;Y VND3-32 + CPL)</span>
+            <div class="chip-row" id="meter-filter-chips">
+              <button type="button" class="chip active" data-mnd="0">없음</button>
+              <button type="button" class="chip" data-mnd="1.25">CPL만</button>
+              <button type="button" class="chip" data-mnd="2.8">VND 약</button>
+              <button type="button" class="chip" data-mnd="4.5">VND 중</button>
+              <button type="button" class="chip" data-mnd="6.25">VND 강</button>
+            </div>
           </div>
 
           <div class="meter-chip-group">
@@ -582,6 +605,14 @@
                 <button type="button" class="picker-trigger" data-picker-for="meter-shutter-mode" data-picker-title="셔터 방식" data-picker-layout="list"><span class="picker-val">기계셔터 (1/4000)</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
               </div>
               <div class="fine-row">
+                <span class="fine-label">내 H&amp;Y CPL 실측 감광 (스톱)</span>
+                <div class="meter-ev-stepper">
+                  <button type="button" class="step-btn" id="btn-cpl-minus" aria-label="CPL 스톱 감소">−0.1</button>
+                  <strong id="meter-cpl-val">1.25</strong>
+                  <button type="button" class="step-btn" id="btn-cpl-plus" aria-label="CPL 스톱 증가">+0.1</button>
+                </div>
+              </div>
+              <div class="fine-row">
                 <span class="fine-label">H&amp;Y 필터</span>
                 <select id="meter-nd" class="sr-select" aria-hidden="true" tabindex="-1">
                   <option value="0" selected>없음 (0스톱)</option>
@@ -738,9 +769,20 @@
           </div>
           <div class="chip-grid cols-4" id="a-sun-city-chips">
             <button type="button" class="chip active" data-city="seoul">서울</button>
+            <button type="button" class="chip" data-city="busan">부산</button>
             <button type="button" class="chip" data-city="jeju">제주</button>
-            <button type="button" class="chip" data-city="tokyo">도쿄</button>
-            <button type="button" class="chip" data-city="osaka">오사카</button>
+            <button type="button" class="chip" data-city="gangneung">강릉</button>
+            <button type="button" class="chip" data-city="gyeongju">경주</button>
+            <button type="button" class="chip" data-city="yeosu">여수</button>
+            <button type="button" class="chip" data-city="incheon">인천</button>
+            <button type="button" class="chip" data-city="sokcho">속초</button>
+          </div>
+          <div class="sun-weather-row">
+            <button type="button" class="secondary-btn" id="btn-sun-weather">현재 지역 날씨 · 구름량 측정</button>
+            <div class="sun-weather-banner" id="sun-weather-banner" hidden>
+              <span id="sun-weather-text">맑음</span>
+              <button type="button" class="chip" id="btn-sun-weather-to-meter">존 측광에 적용</button>
+            </div>
           </div>
         </div>
 
@@ -774,9 +816,9 @@
         </summary>
         <div class="drawer-body">
           <div class="fine-row">
-            <span class="fine-label">전체 도시 (16곳)</span>
+            <span class="fine-label">전체 지역 · 도시 (23곳)</span>
             <select id="a-sun-city" class="sr-select" aria-hidden="true" tabindex="-1"></select>
-            <button type="button" class="picker-trigger" data-picker-for="a-sun-city" data-picker-title="도시 선택 (16곳)" data-picker-layout="list"><span class="picker-val">서울</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+            <button type="button" class="picker-trigger" data-picker-for="a-sun-city" data-picker-title="지역 · 도시 선택 (23곳)" data-picker-layout="list"><span class="picker-val">서울</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
           </div>
           <div class="fine-row">
             <span class="fine-label">날짜</span>

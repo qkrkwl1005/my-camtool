@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v24'") !== -1, 'sw.js bumps cache version to my-camtool-v24');
+assert(swJs.indexOf("'my-camtool-v25'") !== -1, 'sw.js bumps cache version to my-camtool-v25');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -780,7 +780,7 @@ assert(
 );
 
 // 31. Feature #2 — Offline NOAA Solar Position, Golden Hour & H&Y CPL 90° Guide
-assert(Calc.TRAVEL_CITIES.length === 16, 'TRAVEL_CITIES provides 16 offline cities');
+assert(Calc.TRAVEL_CITIES.length === 23, 'TRAVEL_CITIES provides 23 offline cities including Korean regions');
 assert(Calc.formatCompassKorean(0) === '북' && Calc.formatCompassKorean(90) === '동' && Calc.formatCompassKorean(225) === '남서', 'formatCompassKorean maps azimuths to Korean directions');
 assert(Calc.formatMinutesHHMM(310) === '05:10' && Calc.formatMinutesHHMM(null) === '-', 'formatMinutesHHMM formats HH:MM and handles null');
 
@@ -1546,6 +1546,26 @@ assert(
     appJs.indexOf('window.scrollTo(0, 0)') !== -1 &&
     appJs.indexOf('SHUTTER_EXCEEDS_MECHANICAL') !== -1,
     'all strict-audit fixes wired (85mm, max=10, safe-area-top, snappedIsoWithNd, calc warnings, scrollTo, elec fallback)'
+  );
+
+  // DST, Korean cities, weather mapping, histogram, filter chips, timer
+  var parisSummer = Calc.effectiveTzOffsetMin(Calc.TRAVEL_CITIES.filter(function (c) { return c.id === 'paris'; })[0], 2026, 7, 15);
+  var parisWinter = Calc.effectiveTzOffsetMin(Calc.TRAVEL_CITIES.filter(function (c) { return c.id === 'paris'; })[0], 2026, 1, 15);
+  assert(parisSummer === 120 && parisWinter === 60, 'effectiveTzOffsetMin applies EU summer DST (+60m) for Paris');
+
+  var wCloudy = Calc.mapWeatherToPreset(85, 3, 1);
+  assert(wCloudy.weatherId === 'cloudy' && wCloudy.ev === 13.0, 'mapWeatherToPreset maps overcast 85% to cloudy EV 13.0');
+
+  var hist = Calc.computeHistogram16(mbuf, mw, mh);
+  assert(hist.length === 16 && hist[1] > 0 && hist[15] > 0, 'computeHistogram16 computes 16-bin normalized histogram');
+
+  assert(
+    Calc.TRAVEL_CITIES.some(function (c) { return c.id === 'gyeongju'; }) &&
+    indexHtml.indexOf('id="meter-filter-chips"') !== -1 &&
+    indexHtml.indexOf('id="meter-hist-canvas"') !== -1 &&
+    indexHtml.indexOf('id="meter-timer-bar"') !== -1 &&
+    indexHtml.indexOf('id="btn-sun-weather"') !== -1,
+    'Korean cities, H&Y filter chips, mini histogram, long-exposure timer, and weather UI wired'
   );
 })();
 
