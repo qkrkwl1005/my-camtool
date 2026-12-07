@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v22'") !== -1, 'sw.js bumps cache version to my-camtool-v22');
+assert(swJs.indexOf("'my-camtool-v23'") !== -1, 'sw.js bumps cache version to my-camtool-v23');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1537,6 +1537,7 @@ assert(
     styleCss.indexOf('reticleTapPulse') !== -1 &&
     styleCss.indexOf('meter-iso-row') !== -1 &&
     appJs.indexOf('meterCameraGranted') !== -1 &&
+    appJs.indexOf('getMeterFocalZoom(') !== -1 &&
     appJs.indexOf("sharpCopy.bg = 'inf'") !== -1 &&
     appJs.indexOf('res.snappedIsoWithNd') !== -1 &&
     appJs.indexOf('mini-answer-warn') !== -1 &&

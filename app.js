@@ -2458,6 +2458,11 @@
     return { viewX: vx, viewY: vy, srcX: sx, srcY: sy };
   }
 
+  function getMeterFocalZoom() {
+    var f = Number(state.meter.focalMm) || 35;
+    return Math.max(1, f / 35);
+  }
+
   function renderMeterZebra(src, gain) {
     var zCanvas = $('meter-zebra-canvas');
     if (!zCanvas) return;
@@ -2468,7 +2473,7 @@
     var wrap = $('meter-vf-wrap');
     var rect = wrap ? wrap.getBoundingClientRect() : null;
     var vw = (rect && rect.width > 0) ? Math.round(rect.width) : 320;
-    var vh = (rect && rect.height > 0) ? Math.round(rect.height) : 240;
+    var vh = (rect && rect.height > 0) ? Math.round(rect.height) : 200;
     var rw = 160;
     var rh = Math.max(80, Math.round(rw * (vh / vw)));
     zCanvas.hidden = false;
@@ -2477,8 +2482,8 @@
       zCanvas.height = rh;
     }
     var zCtx = zCanvas.getContext('2d', { willReadFrequently: true });
-    // Draw with object-fit: cover crop matching the displayed viewfinder
-    var scale = Math.max(rw / src.w, rh / src.h);
+    var zoom = getMeterFocalZoom();
+    var scale = Math.max(rw / src.w, rh / src.h) * zoom;
     var dw = src.w * scale;
     var dh = src.h * scale;
     var dx = (rw - dw) / 2;
@@ -2522,8 +2527,9 @@
       meterReadCanvas.height = rh;
     }
     try {
-      // Draw with object-fit: cover crop matching the displayed viewfinder
-      var scale = Math.max(rw / src.w, rh / src.h);
+      // Draw with object-fit: cover crop + focal zoom matching the displayed viewfinder
+      var zoom = getMeterFocalZoom();
+      var scale = Math.max(rw / src.w, rh / src.h) * zoom;
       var dw = src.w * scale;
       var dh = src.h * scale;
       var dx = (rw - dw) / 2;
@@ -2832,8 +2838,16 @@
     var videoEl = $('meter-video');
     var freezeEl = $('meter-freeze-canvas');
     var activeFilter = m.previewOn ? preview.cssFilter : 'none';
-    if (videoEl) videoEl.style.filter = activeFilter;
-    if (freezeEl) freezeEl.style.filter = activeFilter;
+    var zoom = getMeterFocalZoom();
+    var zoomTf = zoom > 1.01 ? ('scale(' + zoom.toFixed(3) + ')') : 'none';
+    if (videoEl) {
+      videoEl.style.filter = activeFilter;
+      videoEl.style.transform = zoomTf;
+    }
+    if (freezeEl) {
+      freezeEl.style.filter = activeFilter;
+      freezeEl.style.transform = zoomTf;
+    }
 
     if (m.zebraOn) {
       var clampedStop = Math.max(-2.5, Math.min(2.5, (m.targetZone - spot.exactZone) + m.evComp - opt.ettrShift));
@@ -2847,9 +2861,10 @@
     if (prevPill) {
       var pSign = preview.previewStops >= 0 ? '+' : '';
       var dofHint = opt.ladder.selectedCombo.fNumber <= 3.2 ? '배경 흐림' : (opt.ladder.selectedCombo.fNumber >= 5.6 ? '풍경·배경 선명' : '균형 심도');
+      var focalTxt = (m.focalMm || 35) + 'mm' + (zoom > 1.01 ? (' (' + zoom.toFixed(1) + '×)') : '');
       prevPill.textContent = m.previewOn
-        ? ('미리보기 ' + pSign + preview.previewStops.toFixed(1) + ' EV · ' + guide.scene.lookId + ' · ' + dofHint)
-        : ('원본 화면 · ' + dofHint);
+        ? (focalTxt + ' · ' + pSign + preview.previewStops.toFixed(1) + ' EV · ' + guide.scene.lookId + ' · ' + dofHint)
+        : (focalTxt + ' · ' + dofHint);
     }
 
     var sel = opt.ladder.selectedCombo;
@@ -3070,6 +3085,12 @@
     canvas.width = cardW;
     canvas.height = photoH + footerH;
     var ctx = canvas.getContext('2d');
+    var cardZoom = getMeterFocalZoom();
+    var cScale = Math.max(cardW / src.w, photoH / src.h) * cardZoom;
+    var cDw = src.w * cScale;
+    var cDh = src.h * cScale;
+    var cDx = (cardW - cDw) / 2;
+    var cDy = (photoH - cDh) / 2;
     if (m.previewOn) {
       var prev = Calc.computeMeterPreviewCss({
         spotZone: m.spot.exactZone,
@@ -3081,10 +3102,10 @@
       });
       ctx.save();
       ctx.filter = prev.cssFilter;
-      ctx.drawImage(src.el, 0, 0, cardW, photoH);
+      ctx.drawImage(src.el, cDx, cDy, cDw, cDh);
       ctx.restore();
     } else {
-      ctx.drawImage(src.el, 0, 0, cardW, photoH);
+      ctx.drawImage(src.el, cDx, cDy, cDw, cDh);
     }
 
     // Draw target reticle & optional Spot A pin on color frame
@@ -3252,6 +3273,7 @@
         var b = e.target.closest('.chip');
         if (!b) return;
         state.meter.focalMm = Number(b.getAttribute('data-mfocal'));
+        sampleMeterNow();
         renderMeterView();
       });
     }
