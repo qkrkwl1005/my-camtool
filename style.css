@@ -1869,11 +1869,8 @@ html.is-outdoor .seg-thumb {
 }
 
 .meter-vf-col {
-  position: sticky;
-  top: calc(var(--header-h, 52px) + env(safe-area-inset-top) + 4px);
-  z-index: 15;
-  background: var(--bg, #080A0F);
-  padding-bottom: 4px;
+  position: relative;
+  z-index: 2;
 }
 
 .mini-answer-warn {
@@ -1888,7 +1885,6 @@ html.is-outdoor .seg-thumb {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 10;
-  max-height: 36dvh;
   border-radius: 18px;
   overflow: hidden;
   background: #05070b;
@@ -1904,8 +1900,23 @@ html.is-outdoor .seg-thumb {
   inset: 0;
   width: 100%;
   height: 100%;
+  min-width: 100%;
+  min-height: 100%;
   object-fit: cover;
+  object-position: center;
   display: block;
+}
+
+.meter-iso-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.meter-iso-row .chip {
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 13px;
 }
 
 #meter-zebra-canvas {

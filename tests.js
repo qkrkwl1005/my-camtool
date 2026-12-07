@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v21'") !== -1, 'sw.js bumps cache version to my-camtool-v21');
+assert(swJs.indexOf("'my-camtool-v22'") !== -1, 'sw.js bumps cache version to my-camtool-v22');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1530,11 +1530,13 @@ assert(
   assert(optIndoorVideo.lookRecipe.indexOf('VND 최소 구간') !== -1, 'optimizeColorZoneExposure reports VND 최소 구간 for indoor EV8 video_slog3');
   assert(
     indexHtml.indexOf('id="meter-iso-quick"') !== -1 &&
+    indexHtml.indexOf('id="btn-meter-iso-more"') === -1 &&
     indexHtml.indexOf('data-mfocal="85"') !== -1 &&
     indexHtml.indexOf('id="a-diff-range" min="0" max="10"') !== -1 &&
     indexHtml.indexOf('class="clean-drawer" id="meter-anchor-drawer"') !== -1 &&
     styleCss.indexOf('reticleTapPulse') !== -1 &&
-    styleCss.indexOf('env(safe-area-inset-top)') !== -1 &&
+    styleCss.indexOf('meter-iso-row') !== -1 &&
+    appJs.indexOf('meterCameraGranted') !== -1 &&
     appJs.indexOf("sharpCopy.bg = 'inf'") !== -1 &&
     appJs.indexOf('res.snappedIsoWithNd') !== -1 &&
     appJs.indexOf('mini-answer-warn') !== -1 &&

@@ -1,6 +1,6 @@
 'use strict';
 
-var CACHE_NAME = 'my-camtool-v21';
+var CACHE_NAME = 'my-camtool-v22';
 var ASSETS = [
   './',
   './index.html',

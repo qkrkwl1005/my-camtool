@@ -151,6 +151,7 @@
   var meterSaveBlobUrl = null;
   var meterLastZoneHtml = '';
   var meterLastComboHtml = '';
+  var meterCameraGranted = false;
   var wakeLockSentinel = null;
 
   function requestWakeLock() {
@@ -688,6 +689,9 @@
     state.view = next;
     if (next !== prev) {
       try { window.scrollTo(0, 0); } catch (e) {}
+    }
+    if (next === 'meter' && meterCameraGranted && !state.meter.active) {
+      startMeterCamera();
     }
     if (next === 'meter' || next === 'tools') requestWakeLock();
     else releaseWakeLock();
@@ -2592,6 +2596,7 @@
         video.play().catch(function () {});
       }
       state.meter.active = 'camera';
+      meterCameraGranted = true;
       state.meter.locked = false;
       state.meter.normX = 0.5;
       state.meter.normY = 0.5;
@@ -2720,12 +2725,6 @@
     document.querySelectorAll('#meter-iso-quick .chip[data-miso]').forEach(function (c) {
       c.classList.toggle('active', Number(c.getAttribute('data-miso')) === state.meter.iso);
     });
-    var moreIsoBtn = $('btn-meter-iso-more');
-    if (moreIsoBtn) {
-      var isQuickIso = [100, 200, 400, 800, 1600, 3200].indexOf(state.meter.iso) !== -1;
-      moreIsoBtn.classList.toggle('active', !isQuickIso);
-      moreIsoBtn.textContent = isQuickIso ? '전체' : ('ISO ' + state.meter.iso);
-    }
     var coachCalBtn = $('btn-meter-cal-coach');
     if (coachCalBtn) {
       coachCalBtn.hidden = !(state.coach.loaded && state.coach.pixels);
