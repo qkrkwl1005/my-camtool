@@ -885,10 +885,11 @@
     if (disp.cplBorderlineNote) detailParts.push('<p>' + esc(disp.cplBorderlineNote) + '</p>');
 
     var fixedNotes = (disp.fixedNdWarnings || []).map(function (w) { return '<p>' + esc(w.message) + '</p>'; }).join('');
+    var fixedIsoText = res.snappedIsoWithNd ? ('ISO ' + res.snappedIsoWithNd) : '확장 ISO 초과';
     detailParts.push(
       '<details class="compact-details nd-guide-details">' +
         '<summary>표준 고정 ND 환산 참고</summary>' +
-        '<p>필요 감광량: 약 ' + res.neededNdStops.toFixed(1) + '스톱 → 고정 ' + esc(res.nd.filter.name) + ' · ISO ' + res.isoFinalSnapped + '</p>' +
+        '<p>필요 감광량: 약 ' + res.neededNdStops.toFixed(1) + '스톱 → 고정 ' + esc(res.nd.filter.name) + ' · ' + esc(fixedIsoText) + '</p>' +
         fixedNotes +
       '</details>'
     );
@@ -939,15 +940,15 @@
       ? ('초점 ' + focusStr + ' · f/' + res.recommendedFNumber)
       : ('불가 · 필요 f/' + (res.requiredFNumber ? res.requiredFNumber.toFixed(1) : '?'));
 
-    var nearStr = res.dofCheck && isFinite(res.dofCheck.nearM) ? res.dofCheck.nearM.toFixed(1) + 'm' : s.sub + 'm';
-    var farStr = res.dofCheck && isFinite(res.dofCheck.farM) ? res.dofCheck.farM.toFixed(1) + 'm' : '∞';
+    var nearStr = (res.achievable && res.dofCheck && isFinite(res.dofCheck.nearM)) ? res.dofCheck.nearM.toFixed(1) + 'm' : (res.achievable ? s.sub + 'm' : '-');
+    var farStr = (res.achievable && res.dofCheck) ? (isFinite(res.dofCheck.farM) ? res.dofCheck.farM.toFixed(1) + 'm' : '∞') : '-';
     var maxSpan = isFinite(s.bg) ? Math.max(s.bg * 1.25, 12) : 25;
     var leftPct = Math.max(4, Math.min(60, (s.sub / maxSpan) * 100));
     var rightPct = isFinite(s.bg) ? Math.max(leftPct + 14, Math.min(96, (s.bg / maxSpan) * 100)) : 100;
 
     var tipText = res.achievable
-      ? ('사람과 배경 사이 ' + focusStr + ' 지점에 초점을 맞추세요.')
-      : (res.alternatives && res.alternatives[0] ? res.alternatives[0] : '화각을 넓히거나 거리를 벌려주세요.');
+      ? (isFinite(s.bg) ? ('사람과 배경 사이 ' + focusStr + ' 지점에 초점을 맞추세요.') : ('과초점 원리로 ' + focusStr + '에 맞추면 배경까지 선명합니다.'))
+      : (res.alternatives && res.alternatives[0] ? res.alternatives[0] : (res.warnings && res.warnings[0] ? res.warnings[0].message : '화각을 넓히거나 거리를 벌려주세요.'));
 
     var card = $('b-result');
     card.className = 'answer-card answer-sharp ' + statusCls;
@@ -1052,6 +1053,7 @@
     }
 
     var extra = ['<p>' + esc(res.summary) + '</p>'];
+    if (res.drDisclaimer) extra.push('<p class="muted">' + esc(res.drDisclaimer) + '</p>');
     if (res.cameraSettings) {
       extra.push('<p><strong>측광:</strong> ' + esc(res.cameraSettings.metering) + '</p>');
       extra.push('<p><strong>노출 보정:</strong> ' + esc(res.cameraSettings.evComp) + '</p>');
@@ -1065,6 +1067,7 @@
     else if (state.setupMode === 'sharp') renderSharpMode();
     else renderBacklightMode();
     renderQuickPresets();
+    saveAppState();
   }
 
   /* =========================================================
@@ -1133,7 +1136,7 @@
       var minAp = GEAR.lens.aperture.min;
       measuredSceneEv = Math.max(0, Math.min(17, Number(Calc.ev100(effectiveExif.fNumber, effectiveExif.shutterSec, effectiveExif.iso, c.filterStops).toFixed(1))));
 
-      var targetF = Math.min(effectiveExif.fNumber, diffLimit);
+      var targetF = c.goal === 'landscape' ? Math.min(8, minAp) : Math.min(effectiveExif.fNumber, diffLimit);
       if (c.goal === 'portrait' && targetF > 4) targetF = 4;
       targetF = Calc.snapToStep(Math.max(maxAp, Math.min(minAp, targetF)), Calc.APERTURE_STOPS_THIRD, 'nearest');
 
@@ -1141,6 +1144,7 @@
         ? Calc.snapToStep(Math.max(100, effectiveExif.iso / Math.pow(Math.max(1, effectiveExif.fNumber / targetF), 2)), Calc.getIsoStepsForMode('photo', GEAR), 'nearest')
         : (measuredSceneEv >= 11 ? 100 : effectiveExif.iso);
 
+      var minSafeSec = c.goal === 'portrait' ? (1 / 125) : (1 / Math.max(35, effectiveExif.focalMm || 35));
       var solvedShutter = Calc.solveExposure({
         solveFor: 'shutter',
         ev: measuredSceneEv,
@@ -1151,6 +1155,12 @@
       var targetShutter = (solvedShutter && solvedShutter.snappedShutter)
         ? solvedShutter.snappedShutter
         : Calc.snapShutter(effectiveExif.shutterSec, Calc.getShutterStepsForMode('photo_mech', GEAR));
+      if (targetShutter.sec > minSafeSec + 1e-9 && targetIso < 3200) {
+        var neededRatio = targetShutter.sec / minSafeSec;
+        targetIso = Calc.snapToStep(Math.min(6400, targetIso * neededRatio), Calc.getIsoStepsForMode('photo', GEAR), 'ceil');
+        var resSolved = Calc.solveExposure({ solveFor: 'shutter', ev: measuredSceneEv, fNumber: targetF, iso: targetIso, mode: 'photo_mech' }, GEAR);
+        if (resSolved && resSolved.snappedShutter) targetShutter = resSolved.snappedShutter;
+      }
 
       if (hasExifExp && ex.fNumber > diffLimit) {
         diag = { cls: 'status-warn', text: '조리개가 조여졌어요 · f/' + diffLimit + ' 이하로 여세요 (EXIF)' };
@@ -1592,7 +1602,11 @@
       return;
     }
 
+    var lastCompassTs = 0;
     function onOrientation(ev) {
+      if (ev.type === 'deviceorientation' && ev.absolute !== true && ('ondeviceorientationabsolute' in window)) {
+        return;
+      }
       var raw = null;
       if (typeof ev.webkitCompassHeading === 'number' && isFinite(ev.webkitCompassHeading)) {
         state.sun.compassAccuracy = typeof ev.webkitCompassAccuracy === 'number' ? ev.webkitCompassAccuracy : null;
@@ -1612,7 +1626,11 @@
           ? window.screen.orientation.angle
           : (typeof window.orientation === 'number' ? window.orientation : 0);
         state.sun.headingDeg = (raw + screenAngle + 360) % 360;
-        if (state.view === 'tools') renderSunView();
+        var now = Date.now();
+        if (state.view === 'tools' && now - lastCompassTs >= 150) {
+          lastCompassTs = now;
+          renderSunView();
+        }
       }
     }
 
@@ -1701,9 +1719,12 @@
     }, GEAR);
     var expDisp = Calc.formatTabDExpDisplay(expRes, { mode: c.expMode, fps: c.movieFps });
     syncInputValue($('d-exp-ev'), c.ev);
+    var expWarns = (expRes && expRes.warnings && expRes.warnings.length)
+      ? ('<div class="mini-answer-warn">' + expRes.warnings.map(function (w) { return esc(w.message); }).join(' · ') + '</div>')
+      : '';
     $('d-exp-result').innerHTML =
       '<div class="mini-answer-main">' + esc(expDisp.headline) + '</div>' +
-      '<div class="mini-answer-sub">' + esc(expDisp.why) + '</div>';
+      '<div class="mini-answer-sub">' + esc(expDisp.why) + '</div>' + expWarns;
 
     // DoF
     var dofCrop = c.dofCrop === 's35' ? Calc.getSuper35Crop(GEAR) : 1.0;
@@ -1713,9 +1734,12 @@
     document.querySelectorAll('#d-dof-focal-chips .chip').forEach(function (b) {
       b.classList.toggle('active', Number(b.getAttribute('data-focal')) === c.dofFocal);
     });
+    var dofWarns = (dofRes && dofRes.warnings && dofRes.warnings.length)
+      ? ('<div class="mini-answer-warn">' + dofRes.warnings.map(function (w) { return esc(w.message); }).join(' · ') + '</div>')
+      : '';
     $('d-dof-result').innerHTML =
       '<div class="mini-answer-main">' + esc(dofRes.nearM.toFixed(2) + 'm ~ ' + (isFinite(dofRes.farM) ? dofRes.farM.toFixed(2) + 'm' : '∞')) + '</div>' +
-      '<div class="mini-answer-sub">초점 깊이 ' + (isFinite(dofRes.totalM) ? dofRes.totalM.toFixed(2) + 'm' : '∞') + ' · 과초점 ' + dofRes.hyperfocalM.toFixed(1) + 'm</div>';
+      '<div class="mini-answer-sub">초점 깊이 ' + (isFinite(dofRes.totalM) ? dofRes.totalM.toFixed(2) + 'm' : '∞') + ' · 과초점 ' + dofRes.hyperfocalM.toFixed(1) + 'm</div>' + dofWarns;
 
     // FOV
     var fovCrop = c.fovCrop === 's35' ? Calc.getSuper35Crop(GEAR) : 1.0;
@@ -1724,10 +1748,14 @@
     document.querySelectorAll('#d-fov-focal-chips .chip').forEach(function (b) {
       b.classList.toggle('active', Number(b.getAttribute('data-focal')) === c.fovFocal);
     });
+    var fovWarns = (fovRes && fovRes.warnings && fovRes.warnings.length)
+      ? ('<div class="mini-answer-warn">' + fovRes.warnings.map(function (w) { return esc(w.message); }).join(' · ') + '</div>')
+      : '';
     $('d-fov-result').innerHTML =
       '<div class="mini-answer-main">가로 ' + fovRes.widthM.toFixed(2) + 'm · 세로 ' + fovRes.heightM.toFixed(2) + 'm</div>' +
-      '<div class="mini-answer-sub">화각 ' + fovRes.hDeg.toFixed(1) + '° × ' + fovRes.vDeg.toFixed(1) + '° (환산 ' + fovRes.equivFocalMm.toFixed(0) + 'mm)</div>';
+      '<div class="mini-answer-sub">화각 ' + fovRes.hDeg.toFixed(1) + '° × ' + fovRes.vDeg.toFixed(1) + '° (환산 ' + fovRes.equivFocalMm.toFixed(0) + 'mm)</div>' + fovWarns;
     syncPickerTriggers();
+    saveAppState();
   }
 
   function renderGearSpec() {
@@ -2404,10 +2432,16 @@
     var rw = meterReadCanvas.width;
     var rh = meterReadCanvas.height;
     try {
-      ctx.drawImage(src.el, 0, 0, rw, rh);
+      // Draw with object-fit: cover crop matching the displayed viewfinder
+      var scale = Math.max(rw / src.w, rh / src.h);
+      var dw = src.w * scale;
+      var dh = src.h * scale;
+      var dx = (rw - dw) / 2;
+      var dy = (rh - dh) / 2;
+      ctx.clearRect(0, 0, rw, rh);
+      ctx.drawImage(src.el, dx, dy, dw, dh);
       var imgData = ctx.getImageData(0, 0, rw, rh);
-      var coords = state.meter.sourceNorm || { srcX: state.meter.normX, srcY: state.meter.normY };
-      var patch = Calc.sampleMeteringModeFromRgba(imgData.data, rw, rh, state.meter.meteringMode, coords.srcX, coords.srcY);
+      var patch = Calc.sampleMeteringModeFromRgba(imgData.data, rw, rh, state.meter.meteringMode, state.meter.normX, state.meter.normY);
       var zoneRes = Calc.luminanceToZone(patch.yLin, 0.18);
       state.meter.spot = {
         deltaEv: zoneRes.deltaEv,
@@ -2424,8 +2458,6 @@
         meanB: patch.meanB,
         modeLabel: patch.modeLabel || '스팟'
       };
-      var gain = state.meter.previewOn ? Math.pow(2, ((state.meter.targetZone - zoneRes.exactZone) + state.meter.evComp) * 0.55) : 1.0;
-      renderMeterZebra(src, gain);
       renderMeterReadout();
     } catch (e) {}
   }
@@ -2521,8 +2553,9 @@
       img.src = imgUrl;
     };
 
-    if (file.arrayBuffer && Calc.parsePhotoContainer) {
-      file.arrayBuffer().then(function (buf) {
+    var headSlice = file.slice ? file.slice(0, 4 * 1024 * 1024) : file;
+    if (headSlice.arrayBuffer && Calc.parsePhotoContainer) {
+      headSlice.arrayBuffer().then(function (buf) {
         var bytes = new Uint8Array(buf);
         var parsed = Calc.parsePhotoContainer(bytes);
         if (parsed && parsed.exif && parsed.exif.found) {
@@ -2652,6 +2685,7 @@
     var spot = m.spot;
     var reticle = $('meter-reticle');
     if (reticle) {
+      reticle.hidden = (m.meteringMode !== 'spot');
       reticle.style.left = (m.normX * 100).toFixed(1) + '%';
       reticle.style.top = (m.normY * 100).toFixed(1) + '%';
     }
@@ -2714,10 +2748,10 @@
     if (videoEl) videoEl.style.filter = activeFilter;
     if (freezeEl) freezeEl.style.filter = activeFilter;
 
-    if (m.zebraOn && (m.locked || m.active === 'photo')) {
+    if (m.zebraOn) {
       var zGain = m.previewOn ? Math.pow(2, ((m.targetZone - spot.exactZone) + m.evComp - opt.ettrShift) * 0.55) : 1.0;
       renderMeterZebra(getMeterSourceDimensions(), zGain);
-    } else if (!m.zebraOn) {
+    } else {
       renderMeterZebra(null, 1.0);
     }
 
@@ -2765,10 +2799,11 @@
     if (scaleEl) {
       var zoneHtml = opt.ladder.zoneScale.map(function (z) {
         var deltaTxt = z.deltaFrom5 === 0 ? '기준' : ((z.deltaFrom5 > 0 ? '+' : '') + z.deltaFrom5 + '스톱');
+        var zSs = opt.videoInfo ? (z.deltaFrom5 === 0 ? '1/50' : ((z.deltaFrom5 > 0 ? '+' : '') + z.deltaFrom5 + ' EV')) : z.shutterLabel;
         return (
           '<div class="meter-z-cell' + (z.isTarget ? ' is-target' : '') + '">' +
             '<span class="meter-z-name">' + esc(z.label) + '</span>' +
-            '<span class="meter-z-ss">' + esc(z.shutterLabel) + '</span>' +
+            '<span class="meter-z-ss">' + esc(zSs) + '</span>' +
             '<span class="meter-z-delta">' + esc(deltaTxt) + '</span>' +
           '</div>'
         );
@@ -2913,20 +2948,27 @@
     var src = getMeterSourceDimensions();
     if (!src) return null;
     var m = state.meter;
-    var guide = Calc.buildSceneWeatherGuidance({ sceneId: m.sceneId, weatherId: m.weatherId }, GEAR);
+    var guide = Calc.buildSceneWeatherGuidance({
+      sceneId: m.sceneId,
+      weatherId: m.weatherId,
+      focalMm: m.focalMm,
+      subjectM: m.subjectM,
+      bgM: m.bgM
+    }, GEAR);
+    var effectivePrefF = (m.sceneId === 'portrait_both' && guide.bothSharpF) ? guide.bothSharpF : m.selectedFNumber;
     var opt = Calc.optimizeColorZoneExposure({
       formatId: m.formatId,
       purpose: m.purpose,
       anchorEv: m.anchorEv,
       targetZone: m.targetZone,
       evComp: m.evComp,
-      focalMm: guide.scene.preferredFocalMm,
+      focalMm: m.focalMm || guide.scene.preferredFocalMm,
       spotA: m.spotA || m.spot,
       spotB: m.spotA ? m.spot : null,
       iso: m.iso,
       ndStops: m.ndStops,
       shutterMode: m.shutterMode,
-      selectedFNumber: m.selectedFNumber
+      selectedFNumber: effectivePrefF
     }, GEAR);
     var sel = opt.ladder.selectedCombo;
 
@@ -2954,26 +2996,36 @@
       ctx.drawImage(src.el, 0, 0, cardW, photoH);
     }
 
-    // Draw target reticle on color frame
-    var rx = (m.sourceNorm ? m.sourceNorm.srcX : m.normX) * cardW;
-    var ry = (m.sourceNorm ? m.sourceNorm.srcY : m.normY) * photoH;
-    ctx.strokeStyle = '#f43f5e';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(rx, ry, 24, 0, Math.PI * 2);
-    ctx.stroke();
+    // Draw target reticle & optional Spot A pin on color frame
+    if (m.meteringMode === 'spot') {
+      var rx = (m.sourceNorm ? m.sourceNorm.srcX : m.normX) * cardW;
+      var ry = (m.sourceNorm ? m.sourceNorm.srcY : m.normY) * photoH;
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 24, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (m.spotA) {
+      var ax = m.spotA.normX * cardW;
+      var ay = m.spotA.normY * photoH;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(ax, ay, 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Footer bar
     ctx.fillStyle = '#080A0F';
     ctx.fillRect(0, photoH, cardW, footerH);
     ctx.fillStyle = '#F8FAFC';
-    ctx.font = 'bold 36px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.font = 'bold 34px -apple-system, BlinkMacSystemFont, sans-serif';
     var ssLabel = opt.videoInfo ? (opt.videoInfo.shutterLabel + ' (24p)') : sel.shutterLabel;
-    ctx.fillText('존 ' + m.spot.exactZone.toFixed(1) + ' · ' + sel.fLabel + ' · ' + ssLabel + ' · ISO ' + opt.ladder.iso, 36, photoH + 60);
+    ctx.fillText('존 ' + m.spot.exactZone.toFixed(1) + ' · ' + sel.fLabel + ' · ' + ssLabel + ' · ISO ' + opt.ladder.iso, 36, photoH + 58, cardW - 72);
 
     ctx.fillStyle = opt.status === 'err' ? '#FB7185' : (opt.status === 'warn' ? '#FBBF24' : '#7DD3FC');
-    ctx.font = '600 24px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.fillText(opt.headline + ' · ' + opt.lookRecipe, 36, photoH + 106);
+    ctx.font = '600 23px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillText(opt.headline + ' · ' + opt.lookRecipe, 36, photoH + 104, cardW - 72);
 
     ctx.fillStyle = '#94A3B8';
     ctx.font = '500 21px -apple-system, BlinkMacSystemFont, sans-serif';
@@ -3174,6 +3226,7 @@
         state.meter.sceneId = sid;
         state.meter.targetZone = scene.targetZone;
         state.meter.purpose = scene.purpose;
+        state.meter.focalMm = scene.preferredFocalMm || 35;
         state.meter.selectedFNumber = scene.preferredF;
         syncInputValue($('meter-purpose'), scene.purpose);
         syncPickerTriggers();

@@ -1,6 +1,6 @@
 'use strict';
 
-var CACHE_NAME = 'my-camtool-v18';
+var CACHE_NAME = 'my-camtool-v19';
 var ASSETS = [
   './',
   './index.html',
@@ -52,8 +52,15 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  var fetchWithTimeout = Promise.race([
+    fetch(req, { cache: 'no-cache' }),
+    new Promise(function (_, reject) {
+      setTimeout(function () { reject(new Error('timeout')); }, 2500);
+    })
+  ]);
+
   event.respondWith(
-    fetch(req, { cache: 'no-cache' }).then(function (res) {
+    fetchWithTimeout.then(function (res) {
       if (res && res.status === 200 && res.type === 'basic') {
         var clone = res.clone();
         caches.open(CACHE_NAME).then(function (cache) {

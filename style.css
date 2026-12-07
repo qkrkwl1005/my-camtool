@@ -1870,10 +1870,18 @@ html.is-outdoor .seg-thumb {
 
 .meter-vf-col {
   position: sticky;
-  top: calc(var(--header-h, 52px) + 4px);
+  top: calc(var(--header-h, 52px) + env(safe-area-inset-top) + 4px);
   z-index: 15;
   background: var(--bg, #080A0F);
   padding-bottom: 4px;
+}
+
+.mini-answer-warn {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fbbf24;
+  line-height: 1.4;
 }
 
 .meter-vf-wrap {
