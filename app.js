@@ -1933,6 +1933,11 @@
       $('meter-iso').innerHTML = isoOptionsHtml;
       $('meter-iso').value = String(state.meter.iso || 100);
     }
+    if ($('meter-env-presets') && Calc.ENV_ONECLICK_PRESETS) {
+      $('meter-env-presets').innerHTML = Calc.ENV_ONECLICK_PRESETS.map(function (p) {
+        return '<button type="button" class="chip" data-menv="' + esc(p.id) + '">' + esc(p.label) + '</button>';
+      }).join('');
+    }
     syncInputValue($('meter-purpose'), state.meter.purpose);
     syncInputValue($('meter-shutter-mode'), state.meter.shutterMode);
     syncInputValue($('meter-nd'), state.meter.ndStops);
@@ -2712,6 +2717,12 @@
       }
     }
 
+    document.querySelectorAll('#meter-env-presets .chip').forEach(function (c) {
+      var pid = c.getAttribute('data-menv');
+      var match = Calc.ENV_ONECLICK_PRESETS && Calc.ENV_ONECLICK_PRESETS.filter(function (p) { return p.id === pid; })[0];
+      var isOn = !!(match && state.meter.sceneId === match.sceneId && state.meter.weatherId === match.weatherId && state.meter.meteringMode === match.meteringMode && state.meter.formatId === match.formatId && Number(state.meter.focalMm) === match.focalMm);
+      c.classList.toggle('active', isOn);
+    });
     document.querySelectorAll('#meter-metering-chips .chip').forEach(function (c) {
       c.classList.toggle('active', c.getAttribute('data-mmode') === state.meter.meteringMode);
     });
@@ -3241,6 +3252,38 @@
           syncPickerTriggers();
         }
         renderMeterView();
+      });
+    }
+
+    var envPresetsEl = $('meter-env-presets');
+    if (envPresetsEl) {
+      envPresetsEl.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip[data-menv]');
+        if (!b || !Calc.ENV_ONECLICK_PRESETS) return;
+        var pid = b.getAttribute('data-menv');
+        var p = Calc.ENV_ONECLICK_PRESETS.filter(function (x) { return x.id === pid; })[0];
+        if (!p) return;
+        var scene = Calc.COLOR_SCENE_MODES[p.sceneId];
+        var w = Calc.WEATHER_PRESETS[p.weatherId];
+        state.meter.meteringMode = p.meteringMode;
+        state.meter.sceneId = p.sceneId;
+        state.meter.weatherId = p.weatherId;
+        state.meter.focalMm = p.focalMm;
+        state.meter.targetZone = p.targetZone;
+        state.meter.formatId = p.formatId;
+        state.meter.iso = p.iso;
+        state.meter.evComp = p.evComp;
+        state.meter.selectedFNumber = p.selectedFNumber;
+        state.meter.shutterMode = p.shutterMode || 'photo_mech';
+        if (scene) state.meter.purpose = scene.purpose;
+        if (w) state.meter.anchorEv = w.ev;
+        syncInputValue($('meter-purpose'), state.meter.purpose);
+        syncInputValue($('meter-iso'), state.meter.iso);
+        syncInputValue($('meter-shutter-mode'), state.meter.shutterMode);
+        syncPickerTriggers();
+        sampleMeterNow();
+        renderMeterView();
+        showToast(p.label + ' 적용: ' + p.note);
       });
     }
 

@@ -3211,6 +3211,99 @@
     }
   };
 
+  var ENV_ONECLICK_PRESETS = [
+    {
+      id: 'sunny_landscape',
+      label: '☀️ 맑은 날·풍경/산',
+      meteringMode: 'highlight',
+      sceneId: 'landscape_sky',
+      weatherId: 'sunny',
+      focalMm: 35,
+      targetZone: 7.0,
+      formatId: 'photo_raw',
+      iso: 100,
+      evComp: -0.3,
+      selectedFNumber: 8,
+      shutterMode: 'photo_mech',
+      note: '35mm · f/8 · 하이라이트 중점 · 하늘/산 색감 보호 (CPL 90° 권장)'
+    },
+    {
+      id: 'sunny_backlight_portrait',
+      label: '☀️ 맑은 날·역광 인물',
+      meteringMode: 'spot',
+      sceneId: 'portrait_subject',
+      weatherId: 'sunny',
+      focalMm: 85,
+      targetZone: 5.7,
+      formatId: 'photo_raw',
+      iso: 100,
+      evComp: 0.3,
+      selectedFNumber: 2.8,
+      shutterMode: 'photo_elec',
+      note: '85mm · f/2.8 · 얼굴 스팟(존 5.7) · 전자셔터 1/8000 지원'
+    },
+    {
+      id: 'travel_both_sharp',
+      label: '🏔️ 인물+배경 둘 다',
+      meteringMode: 'multi',
+      sceneId: 'portrait_both',
+      weatherId: 'sunny',
+      focalMm: 35,
+      targetZone: 5.7,
+      formatId: 'photo_raw',
+      iso: 100,
+      evComp: 0.0,
+      selectedFNumber: 10,
+      shutterMode: 'photo_mech',
+      note: '35mm · f/10 · 멀티 측광 · 인물(2m)+배경(20m) 동시 선명'
+    },
+    {
+      id: 'cloudy_snap',
+      label: '☁️ 흐린 날·인물/스냅',
+      meteringMode: 'multi',
+      sceneId: 'portrait_subject',
+      weatherId: 'cloudy',
+      focalMm: 50,
+      targetZone: 5.7,
+      formatId: 'photo_raw',
+      iso: 100,
+      evComp: 0.0,
+      selectedFNumber: 2.8,
+      shutterMode: 'photo_mech',
+      note: '50mm · f/2.8 · 멀티 측광 · 확산광 피부톤 최적'
+    },
+    {
+      id: 'sunset_golden',
+      label: '🌅 노을·골든아워',
+      meteringMode: 'highlight',
+      sceneId: 'landscape_sky',
+      weatherId: 'sunset',
+      focalMm: 50,
+      targetZone: 7.0,
+      formatId: 'photo_raw',
+      iso: 200,
+      evComp: -0.7,
+      selectedFNumber: 5.6,
+      shutterMode: 'photo_mech',
+      note: '50mm · f/5.6 · 하이라이트 중점(-0.7 EV) · 태양광 WB 고정'
+    },
+    {
+      id: 'outdoor_video_slog3',
+      label: '🎬 야외 24p 영상',
+      meteringMode: 'highlight',
+      sceneId: 'portrait_subject',
+      weatherId: 'sunny',
+      focalMm: 35,
+      targetZone: 5.7,
+      formatId: 'video_slog3',
+      iso: 800,
+      evComp: 0.0,
+      selectedFNumber: 2.8,
+      shutterMode: 'photo_mech',
+      note: '24p 1/50 · S-Log3 ISO 800 · H&Y VND 다이얼 자동 계산'
+    }
+  ];
+
   function clampByte(v) {
     var n = Math.round(Number(v) || 0);
     return n < 0 ? 0 : (n > 255 ? 255 : n);
@@ -3883,6 +3976,7 @@
     COLOR_SUBJECT_PRESETS: COLOR_SUBJECT_PRESETS,
     COLOR_SCENE_MODES: COLOR_SCENE_MODES,
     WEATHER_PRESETS: WEATHER_PRESETS,
+    ENV_ONECLICK_PRESETS: ENV_ONECLICK_PRESETS,
     SONY_METERING_MODES: SONY_METERING_MODES,
     srgbRgbToLuminance: srgbRgbToLuminance,
     sampleSpotFromRgba: sampleSpotFromRgba,
