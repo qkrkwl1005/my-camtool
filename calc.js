@@ -3052,6 +3052,629 @@
     };
   }
 
+  // --- Color Zone / Spot Meter (Live Viewfinder & Photo) ---
+
+  var COLOR_ZONE_TABLE = [
+    { zone: 0, roman: '0', name: '완전 블랙', colorHint: '디테일 없는 순수 검정' },
+    { zone: 1, roman: 'I', name: '거의 검정', colorHint: '질감 거의 없음' },
+    { zone: 2, roman: 'II', name: '짙은 그림자', colorHint: '어두운 질감 시작' },
+    { zone: 3, roman: 'III', name: '암부 디테일', colorHint: '컬러 암부 질감 하한' },
+    { zone: 4, roman: 'IV', name: '어두운 중간톤', colorHint: '그늘·짙은 녹음·어두운 피부' },
+    { zone: 5, roman: 'V', name: '18% 기준 회색', colorHint: '중간톤·맑은 파란 하늘' },
+    { zone: 6, roman: 'VI', name: '밝은 피부·피사체', colorHint: '컬러 인물 피부 추천 존' },
+    { zone: 7, roman: 'VII', name: '밝은 하이라이트', colorHint: '흰 옷·컬러 클리핑 안전선' },
+    { zone: 8, roman: 'VIII', name: '매우 밝은 톤', colorHint: '하이라이트 질감 한계' },
+    { zone: 9, roman: 'IX', name: '거의 화이트', colorHint: '채널 클리핑 위험' },
+    { zone: 10, roman: 'X', name: '순수 화이트', colorHint: '완전 날림 (정보 없음)' }
+  ];
+
+  var COLOR_ZONE_TARGETS = {
+    table: COLOR_ZONE_TABLE,
+    quickTargets: [
+      { zone: 3, label: '존 3', role: '암부 질감', deltaFrom5: -2 },
+      { zone: 4, label: '존 4', role: '그늘·녹음', deltaFrom5: -1 },
+      { zone: 5, label: '존 5', role: '중간·하늘', deltaFrom5: 0 },
+      { zone: 6, label: '존 6', role: '인물 피부', deltaFrom5: 1 },
+      { zone: 7, label: '존 7', role: '하이라이트 보존', deltaFrom5: 2 }
+    ]
+  };
+
+  var COLOR_METER_FORMATS = {
+    photo_raw: {
+      id: 'photo_raw',
+      label: '사진 RAW',
+      highlightCeiling: 8.2,
+      shadowFloor: 2.0,
+      comfortableSpread: 6.2
+    },
+    photo_jpeg: {
+      id: 'photo_jpeg',
+      label: '사진 JPEG · 룩',
+      highlightCeiling: 7.3,
+      shadowFloor: 3.0,
+      comfortableSpread: 4.3
+    },
+    video_slog3: {
+      id: 'video_slog3',
+      label: '영상 S-Log3',
+      highlightCeiling: 9.0,
+      shadowFloor: 2.2,
+      comfortableSpread: 6.8
+    }
+  };
+
+  var COLOR_SUBJECT_PRESETS = [
+    { id: 'skin', label: '피부', targetZone: 5.7, role: '인물 피부 최적', deltaFrom5: 0.7 },
+    { id: 'standard', label: '표준·색감', targetZone: 5.0, role: '풍경·파란 하늘·18%', deltaFrom5: 0.0 },
+    { id: 'highlight', label: '하늘·흰색', targetZone: 7.0, role: '하이라이트 보호 ETTR', deltaFrom5: 2.0 },
+    { id: 'shadow', label: '암부 질감', targetZone: 3.0, role: '어두운 색감·질감', deltaFrom5: -2.0 }
+  ];
+
+  var COLOR_SCENE_MODES = {
+    landscape_sky: {
+      id: 'landscape_sky',
+      label: '하늘·산 풍경',
+      targetZone: 7.0,
+      purpose: 'landscape',
+      preferredF: 8,
+      preferredFocalMm: 35,
+      lookId: 'VV',
+      metering: '하이라이트 중점',
+      tip: '하늘·구름은 존 7.0 이하로 지켜 색 날림을 막고, f/5.6~f/8로 산 능선까지 선명하게 담습니다. 해 90° 방향에서 CPL을 돌리면 하늘·녹음이 깊어집니다.'
+    },
+    portrait_subject: {
+      id: 'portrait_subject',
+      label: '인물 살리기',
+      targetZone: 5.7,
+      purpose: 'portrait',
+      preferredF: 2.8,
+      preferredFocalMm: 85,
+      lookId: 'PT',
+      metering: '얼굴 우선 다중',
+      tip: 'f/2.8 최대 개방 + 70~100mm 망원으로 배경을 부드럽게 날리고, 피부톤을 존 5.7에 맞춰 화사하게 살립니다.'
+    },
+    portrait_both: {
+      id: 'portrait_both',
+      label: '인물+배경 둘 다',
+      targetZone: 5.7,
+      purpose: 'landscape',
+      preferredF: 10,
+      preferredFocalMm: 35,
+      lookId: 'NT',
+      metering: '다중 측광',
+      tip: '35mm 광각 + f/8~f/10으로 조화평균 초점거리에 맞추면 인물(2m)과 배경(20m)이 동시에 선명해집니다. (f/11 초과 회절 주의)'
+    },
+    standard: {
+      id: 'standard',
+      label: '자유 측광',
+      targetZone: 5.0,
+      purpose: 'general',
+      preferredF: null,
+      preferredFocalMm: 35,
+      lookId: 'FL',
+      metering: '다중 측광',
+      tip: '원하는 지점을 탭하고 목표 존·조리개를 직접 조절해 노출 변화를 미리 확인합니다.'
+    }
+  };
+
+  var WEATHER_PRESETS = {
+    sunny: {
+      id: 'sunny',
+      label: '맑은 대낮',
+      ev: 15.0,
+      evComp: -0.3,
+      wbHint: '태양광 (5500K)',
+      filterHint: 'CPL 권장 (하늘 반사 제거)',
+      contrastAdj: 1.06,
+      saturateAdj: 1.05,
+      warmSepia: 0.0
+    },
+    cloudy: {
+      id: 'cloudy',
+      label: '구름·흐림',
+      ev: 13.0,
+      evComp: 0.0,
+      wbHint: '흐림 / A1 따뜻하게',
+      filterHint: '필터 없음 또는 CPL',
+      contrastAdj: 1.08,
+      saturateAdj: 1.12,
+      warmSepia: 0.06
+    },
+    sunset: {
+      id: 'sunset',
+      label: '노을·역광',
+      ev: 10.5,
+      evComp: -0.7,
+      wbHint: '태양광 고정 (노을 색감 유지)',
+      filterHint: 'CPL 90° 또는 그라데이션 주의',
+      contrastAdj: 1.10,
+      saturateAdj: 1.15,
+      warmSepia: 0.14
+    },
+    indoor: {
+      id: 'indoor',
+      label: '그늘·실내',
+      ev: 8.0,
+      evComp: 0.3,
+      wbHint: 'AWB-W (화이트 우선) 또는 A1',
+      filterHint: 'ND/CPL 제거 (빛 손실 방지)',
+      contrastAdj: 0.98,
+      saturateAdj: 1.02,
+      warmSepia: 0.04
+    }
+  };
+
+  function clampByte(v) {
+    var n = Math.round(Number(v) || 0);
+    return n < 0 ? 0 : (n > 255 ? 255 : n);
+  }
+
+  function srgbRgbToLuminance(r, g, b) {
+    var rb = clampByte(r);
+    var gb = clampByte(g);
+    var bb = clampByte(b);
+    var lr = SRGB_TO_LIN_LUT[rb];
+    var lg = SRGB_TO_LIN_LUT[gb];
+    var lb = SRGB_TO_LIN_LUT[bb];
+    var yLin = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+    var ySrgb = (0.2126 * rb + 0.7152 * gb + 0.0722 * bb) / 255;
+    var clippedChannels = [];
+    if (rb >= 248) clippedChannels.push('R');
+    if (gb >= 248) clippedChannels.push('G');
+    if (bb >= 248) clippedChannels.push('B');
+    return {
+      yLin: yLin,
+      ySrgb: ySrgb,
+      maxChannel: Math.max(rb, gb, bb),
+      minChannel: Math.min(rb, gb, bb),
+      clippedChannels: clippedChannels,
+      crushed: rb <= 8 && gb <= 8 && bb <= 8
+    };
+  }
+
+  function sampleSpotFromRgba(rgba, width, height, normX, normY, radiusPx) {
+    if (!rgba || !width || !height) {
+      return {
+        yLin: 0.18,
+        meanR: 118,
+        meanG: 118,
+        meanB: 118,
+        clipWarn: false,
+        clippedChannelLabel: '',
+        crushWarn: false,
+        pixelCount: 0
+      };
+    }
+    var nx = (typeof normX === 'number' && isFinite(normX)) ? Math.max(0, Math.min(1, normX)) : 0.5;
+    var ny = (typeof normY === 'number' && isFinite(normY)) ? Math.max(0, Math.min(1, normY)) : 0.5;
+    var rad = (typeof radiusPx === 'number' && isFinite(radiusPx) && radiusPx >= 0) ? Math.round(radiusPx) : 3;
+    var cx = Math.min(width - 1, Math.max(0, Math.round(nx * (width - 1))));
+    var cy = Math.min(height - 1, Math.max(0, Math.round(ny * (height - 1))));
+    var x0 = Math.max(0, cx - rad);
+    var x1 = Math.min(width - 1, cx + rad);
+    var y0 = Math.max(0, cy - rad);
+    var y1 = Math.min(height - 1, cy + rad);
+
+    var sumLr = 0;
+    var sumLg = 0;
+    var sumLb = 0;
+    var sumR = 0;
+    var sumG = 0;
+    var sumB = 0;
+    var clipR = 0;
+    var clipG = 0;
+    var clipB = 0;
+    var count = 0;
+
+    for (var py = y0; py <= y1; py++) {
+      var rowOff = py * width * 4;
+      for (var px = x0; px <= x1; px++) {
+        var idx = rowOff + px * 4;
+        var r = clampByte(rgba[idx]);
+        var g = clampByte(rgba[idx + 1]);
+        var b = clampByte(rgba[idx + 2]);
+        sumLr += SRGB_TO_LIN_LUT[r];
+        sumLg += SRGB_TO_LIN_LUT[g];
+        sumLb += SRGB_TO_LIN_LUT[b];
+        sumR += r;
+        sumG += g;
+        sumB += b;
+        if (r >= 248) clipR++;
+        if (g >= 248) clipG++;
+        if (b >= 248) clipB++;
+        count++;
+      }
+    }
+
+    if (count === 0) count = 1;
+    var meanLr = sumLr / count;
+    var meanLg = sumLg / count;
+    var meanLb = sumLb / count;
+    var yLin = 0.2126 * meanLr + 0.7152 * meanLg + 0.0722 * meanLb;
+    var meanR = Math.round(sumR / count);
+    var meanG = Math.round(sumG / count);
+    var meanB = Math.round(sumB / count);
+
+    var clipped = [];
+    if (meanR >= 245 || clipR / count >= 0.25) clipped.push('R');
+    if (meanG >= 245 || clipG / count >= 0.25) clipped.push('G');
+    if (meanB >= 245 || clipB / count >= 0.25) clipped.push('B');
+
+    return {
+      yLin: yLin,
+      meanR: meanR,
+      meanG: meanG,
+      meanB: meanB,
+      clipWarn: clipped.length > 0,
+      clippedChannelLabel: clipped.join(''),
+      crushWarn: yLin <= 0.004,
+      pixelCount: count
+    };
+  }
+
+  function luminanceToZone(yLin, refYLin) {
+    var ref = (typeof refYLin === 'number' && isFinite(refYLin) && refYLin > 0) ? refYLin : 0.18;
+    var safeY = (typeof yLin === 'number' && isFinite(yLin)) ? Math.max(0.0005, yLin) : 0.18;
+    var deltaEv = log2(safeY / ref);
+    var exactZone = Math.max(0, Math.min(10, 5 + deltaEv));
+    var zoneIndex = Math.round(exactZone);
+    var zoneInfo = COLOR_ZONE_TABLE[zoneIndex] || COLOR_ZONE_TABLE[5];
+    var drStatus = 'safe';
+    if (exactZone >= 8.5) drStatus = 'clip';
+    else if (exactZone >= 7.2) drStatus = 'high';
+    else if (exactZone <= 2.2) drStatus = 'crush';
+
+    return {
+      deltaEv: deltaEv,
+      exactZone: exactZone,
+      zoneIndex: zoneIndex,
+      zoneRoman: zoneInfo.roman,
+      zoneInfo: zoneInfo,
+      offsetWithinZone: exactZone - zoneIndex,
+      drStatus: drStatus
+    };
+  }
+
+  function computeZoneExposureLadder(opts, gear) {
+    var o = opts || {};
+    var g = getGear(gear);
+    var anchorEv = (typeof o.anchorEv === 'number' && isFinite(o.anchorEv)) ? o.anchorEv : 15.0;
+    var spotDeltaEv = (typeof o.spotDeltaEv === 'number' && isFinite(o.spotDeltaEv)) ? o.spotDeltaEv : 0;
+    var targetZone = (typeof o.targetZone === 'number' && isFinite(o.targetZone))
+      ? Math.max(3, Math.min(7.5, o.targetZone))
+      : 5;
+    var iso = (typeof o.iso === 'number' && isFinite(o.iso) && o.iso > 0) ? o.iso : g.camera.iso_photo.native[0];
+    var ndStops = (typeof o.ndStops === 'number' && isFinite(o.ndStops) && o.ndStops >= 0) ? o.ndStops : 0;
+    var shutterMode = o.shutterMode === 'photo_elec' ? 'photo_elec' : 'photo_mech';
+    var purpose = o.purpose === 'portrait' ? 'portrait' : (o.purpose === 'landscape' ? 'landscape' : 'general');
+    var focalMm = (typeof o.focalMm === 'number' && isFinite(o.focalMm) && o.focalMm > 0)
+      ? o.focalMm
+      : g.lens.focal_mm[0];
+
+    var evComp = (typeof o.evComp === 'number' && isFinite(o.evComp)) ? o.evComp : 0;
+    var placementShiftStops = spotDeltaEv - (targetZone - 5) - evComp;
+    var targetEv100 = anchorEv + placementShiftStops;
+
+    var modeSteps = getShutterStepsForMode(shutterMode, g);
+    var fastestSec = modeSteps[0].sec;
+    var slowestSec = modeSteps[modeSteps.length - 1].sec;
+    var elecFastestSec = parseShutter(g.camera.shutter.electronic[0]);
+    var diffLimit = diffractionLimitFNumber(g);
+    var handheldLimitSec = 1 / Math.max(g.lens.focal_mm[0], focalMm);
+
+    var baseApList = [2.8, 4, 5.6, 8, 11, 16, 22];
+    var minLensF = g.lens.aperture.max; // widest (smallest f-number)
+    var maxLensF = g.lens.aperture.min; // narrowest (largest f-number)
+    var apList = baseApList.filter(function (f) {
+      return f >= minLensF - 1e-6 && f <= maxLensF + 1e-6;
+    });
+    if (apList.length === 0) apList = [minLensF];
+
+    var scaleDenomFactor = Math.pow(2, targetEv100 - ndStops) * (iso / 100);
+    var combos = apList.map(function (fNumber) {
+      var rawSec = (fNumber * fNumber) / scaleDenomFactor;
+      var inRange = rawSec >= fastestSec - 1e-9 && rawSec <= slowestSec + 1e-9;
+      var snapped = inRange ? snapShutter(rawSec, modeSteps) : null;
+      var tooFast = rawSec < fastestSec - 1e-9;
+      var tooSlow = rawSec > slowestSec + 1e-9;
+      var needsElectronic = tooFast && shutterMode === 'photo_mech' && rawSec >= elecFastestSec - 1e-9;
+      var needsNd = tooFast && rawSec < elecFastestSec - 1e-9;
+      return {
+        fNumber: fNumber,
+        fLabel: fmtF(fNumber),
+        rawShutterSec: rawSec,
+        snappedShutter: snapped,
+        shutterLabel: snapped ? snapped.label.replace('초', '') : (tooFast ? '초과(빠름)' : '초과(느림)'),
+        inRange: inRange,
+        tooFast: tooFast,
+        tooSlow: tooSlow,
+        needsElectronic: needsElectronic,
+        needsNd: needsNd,
+        diffractionWarn: fNumber > diffLimit,
+        handheldCaution: rawSec > handheldLimitSec
+      };
+    });
+
+    var selectedF = (typeof o.selectedFNumber === 'number' && isFinite(o.selectedFNumber))
+      ? o.selectedFNumber
+      : combos[0].fNumber;
+    var selectedCombo = combos[0];
+    var hasExplicitF = typeof o.selectedFNumber === 'number' && isFinite(o.selectedFNumber);
+    if (hasExplicitF) {
+      for (var i = 0; i < combos.length; i++) {
+        if (Math.abs(combos[i].fNumber - o.selectedFNumber) < 0.05) {
+          selectedCombo = combos[i];
+          break;
+        }
+      }
+    } else {
+      // Auto-pick best color combo for purpose within hardware limits
+      var bestScore = -1e9;
+      for (var j = 0; j < combos.length; j++) {
+        var c = combos[j];
+        var score = 0;
+        if (c.inRange) score += 100;
+        if (!c.diffractionWarn) score += 20;
+        if (!c.handheldCaution) score += 15;
+        if (purpose === 'portrait') {
+          score -= Math.abs(c.fNumber - minLensF) * 4;
+          if (c.rawShutterSec <= 1 / 125) score += 12;
+        } else if (purpose === 'landscape') {
+          score -= Math.abs(c.fNumber - 8) * 3;
+        } else {
+          score -= Math.abs(c.fNumber - 4) * 2;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          selectedCombo = c;
+        }
+      }
+    }
+
+    var activeTargetZone = (typeof o.highlightTargetZone === 'number' && isFinite(o.highlightTargetZone))
+      ? o.highlightTargetZone
+      : targetZone;
+    var roundedTarget = Math.round(activeTargetZone);
+    var zoneScale = [3, 4, 5, 6, 7].map(function (z) {
+      var zoneEv = targetEv100 + (activeTargetZone - z);
+      var zSec = (selectedCombo.fNumber * selectedCombo.fNumber) / (Math.pow(2, zoneEv - ndStops) * (iso / 100));
+      var zInRange = zSec >= fastestSec - 1e-9 && zSec <= slowestSec + 1e-9;
+      var zSnapped = zInRange ? snapShutter(zSec, modeSteps) : null;
+      return {
+        zone: z,
+        label: '존 ' + z,
+        deltaFrom5: z - 5,
+        isTarget: z === roundedTarget,
+        shutterLabel: zSnapped ? zSnapped.label.replace('초', '') : formatShutter(zSec).replace('초', ''),
+        inRange: zInRange
+      };
+    });
+
+    return {
+      anchorEv: anchorEv,
+      spotDeltaEv: spotDeltaEv,
+      targetZone: targetZone,
+      placementShiftStops: placementShiftStops,
+      targetEv100: targetEv100,
+      iso: iso,
+      ndStops: ndStops,
+      shutterMode: shutterMode,
+      purpose: purpose,
+      diffractionLimit: diffLimit,
+      combos: combos,
+      selectedCombo: selectedCombo,
+      zoneScale: zoneScale
+    };
+  }
+
+  function optimizeColorZoneExposure(opts, gear) {
+    var o = opts || {};
+    var g = getGear(gear);
+    var formatId = o.formatId && COLOR_METER_FORMATS[o.formatId] ? o.formatId : 'photo_raw';
+    var fmt = COLOR_METER_FORMATS[formatId];
+    var purpose = o.purpose === 'portrait' ? 'portrait' : (o.purpose === 'landscape' ? 'landscape' : 'general');
+    var anchorEv = (typeof o.anchorEv === 'number' && isFinite(o.anchorEv)) ? o.anchorEv : 15.0;
+    var targetZone = (typeof o.targetZone === 'number' && isFinite(o.targetZone))
+      ? Math.max(3, Math.min(7.5, o.targetZone))
+      : (purpose === 'portrait' ? 5.7 : 5.0);
+    var spotA = o.spotA || { deltaEv: 0, clipWarn: false, clippedChannelLabel: '' };
+    var spotB = o.spotB || null;
+    var iso = (typeof o.iso === 'number' && isFinite(o.iso) && o.iso > 0)
+      ? o.iso
+      : (formatId === 'video_slog3' ? g.camera.slog3_min_iso.value : g.camera.iso_photo.native[0]);
+    var ndStops = (typeof o.ndStops === 'number' && isFinite(o.ndStops) && o.ndStops >= 0) ? o.ndStops : 0;
+
+    var idealDeltaEv = spotA.deltaEv;
+    var stopDiff = spotB ? Math.abs(spotB.deltaEv - spotA.deltaEv) : 0;
+    var highDelta = spotB ? Math.max(spotA.deltaEv, spotB.deltaEv) : spotA.deltaEv;
+    var projectedHighZone = targetZone + (highDelta - spotA.deltaEv);
+
+    var status = 'ok';
+    var headline = '최적 컬러 노출';
+    var ettrShift = 0;
+    var effectiveTargetZone = targetZone;
+    var advice = '';
+    var meteringMode = purpose === 'portrait' ? '얼굴 우선 다중' : '다중 측광';
+
+    if (projectedHighZone > fmt.highlightCeiling) {
+      ettrShift = projectedHighZone - fmt.highlightCeiling;
+      effectiveTargetZone = targetZone - ettrShift;
+      if (effectiveTargetZone >= fmt.shadowFloor) {
+        status = 'warn';
+        headline = '하이라이트 보호 보정 (-' + ettrShift.toFixed(1) + ' EV)';
+        meteringMode = '하이라이트 중점';
+        advice = fmt.label + ' 기준 밝은 영역이 존 ' + projectedHighZone.toFixed(1) + '에 닿아 -' + ettrShift.toFixed(1) + ' EV 내려 색 날림을 막습니다.';
+      } else {
+        status = 'err';
+        headline = '1장 DR 초과 (명암차 ' + stopDiff.toFixed(1) + '스톱)';
+        meteringMode = '하이라이트 중점 + 브라케팅';
+        advice = formatId === 'video_slog3'
+          ? 'S-Log3 한계에 근접했습니다. CPL 90° 감광 또는 역광 탭에서 각도를 조정하세요.'
+          : '하이라이트와 암부를 한 장에 담기 어렵습니다. 브라케팅(±2EV 3장) 또는 그늘 이동을 권장합니다.';
+      }
+    } else if (spotA.clipWarn) {
+      status = 'warn';
+      headline = (spotA.clippedChannelLabel || 'RGB') + ' 채널 포화 주의';
+      meteringMode = '하이라이트 중점';
+      advice = '선택 지점의 ' + (spotA.clippedChannelLabel || 'RGB') + ' 채널이 포화 상태입니다. -0.3 ~ -0.7 EV 내리면 색 틀어짐을 줄일 수 있습니다.';
+    } else {
+      advice = purpose === 'portrait'
+        ? '인물 피부톤(존 ' + targetZone.toFixed(1) + ')을 중심으로 색감·하이라이트가 안정적으로 보존됩니다.'
+        : '색감 포화와 하이라이트 여유가 균형 잡힌 컬러 최적 노출입니다.';
+    }
+
+    var ladder = computeZoneExposureLadder({
+      anchorEv: anchorEv,
+      spotDeltaEv: idealDeltaEv + ettrShift,
+      targetZone: targetZone,
+      highlightTargetZone: effectiveTargetZone,
+      evComp: o.evComp,
+      iso: iso,
+      ndStops: ndStops,
+      shutterMode: o.shutterMode,
+      selectedFNumber: o.selectedFNumber,
+      purpose: purpose,
+      focalMm: o.focalMm
+    }, g);
+
+    // Creative Look / Picture Profile recipe
+    var lookRecipe = '';
+    var videoInfo = null;
+    if (formatId === 'video_slog3') {
+      var vnd = solveVideoNd({
+        fps: 24,
+        fNumber: ladder.selectedCombo.fNumber,
+        profile: 'slog3',
+        baseIso: iso,
+        sceneEv: ladder.targetEv100
+      }, g);
+      var vndDisp = formatTabCDisplay(vnd, g);
+      var vndTxt = (vnd && vnd.myVnd && vnd.myVnd.status === 'in_range')
+        ? ('VND ' + vnd.myVnd.dialStops.toFixed(1) + '스톱' + (vndDisp && vndDisp.vndVal ? ' (' + vndDisp.vndVal + ')' : ''))
+        : (vnd && vnd.myVnd && vnd.myVnd.status === 'exceeds'
+          ? ('VND 최대 초과 — f/' + (vnd.myVnd.stopDown ? vnd.myVnd.stopDown.fNumber : '11') + ' 조이기')
+          : 'VND 조절');
+      videoInfo = {
+        shutterLabel: '1/50',
+        vndText: vndTxt
+      };
+      lookRecipe = 'S-Log3 · ' + vndTxt;
+      if (iso < g.camera.slog3_min_iso.value) {
+        status = 'warn';
+        headline = 'S-Log3 최소 ISO ' + g.camera.slog3_min_iso.value + ' 미만';
+        advice = 'S-Log3는 최소 ISO ' + g.camera.slog3_min_iso.value + '부터 정상 다이내믹 레인지가 나옵니다.';
+      } else if (vnd && vnd.myVnd && vnd.myVnd.status === 'exceeds') {
+        status = 'warn';
+        headline = 'S-Log3 대낮 초과 (' + vndTxt + ')';
+        advice = 'VND 최대 감광을 넘어 조리개를 조이거나 S-Cinetone 전환을 권장합니다.';
+      }
+    } else if (stopDiff >= 4.5 && formatId === 'photo_jpeg') {
+      lookRecipe = 'FL (필름) · 하이라이트 -5 · 섀도우 +4 · 콘트라스트 -2';
+    } else if (purpose === 'portrait') {
+      lookRecipe = 'PT (인물) · 하이라이트 -2 · 섀도우 +2 · 채도 0';
+    } else {
+      lookRecipe = 'VV (선명) 또는 FL · 채도 +1 · 하이라이트 -2';
+    }
+
+    return {
+      format: fmt,
+      status: status,
+      headline: headline,
+      advice: advice,
+      meteringMode: meteringMode,
+      ettrShift: ettrShift,
+      effectiveTargetZone: effectiveTargetZone,
+      projectedHighZone: projectedHighZone,
+      stopDiff: stopDiff,
+      lookRecipe: lookRecipe,
+      videoInfo: videoInfo,
+      ladder: ladder
+    };
+  }
+
+  function evaluateMeterContrast(spotA, spotB, drModeId, gear) {
+    var dA = spotA && typeof spotA.deltaEv === 'number' ? spotA.deltaEv : 0;
+    var dB = spotB && typeof spotB.deltaEv === 'number' ? spotB.deltaEv : 0;
+    var stopDiff = Math.abs(dB - dA);
+    var evaluation = evaluateSkySubject({
+      stopDiff: stopDiff,
+      mode: drModeId || 'photo_raw'
+    }, gear);
+    return {
+      stopDiff: stopDiff,
+      evaluation: evaluation
+    };
+  }
+
+  function computeMeterPreviewCss(opts) {
+    var o = opts || {};
+    var spotZone = (typeof o.spotZone === 'number' && isFinite(o.spotZone)) ? o.spotZone : 5.0;
+    var targetZone = (typeof o.targetZone === 'number' && isFinite(o.targetZone)) ? o.targetZone : 5.0;
+    var manualEvComp = (typeof o.manualEvComp === 'number' && isFinite(o.manualEvComp)) ? o.manualEvComp : 0;
+    var ettrShift = (typeof o.ettrShift === 'number' && isFinite(o.ettrShift)) ? o.ettrShift : 0;
+    var weather = WEATHER_PRESETS[o.weatherId] || WEATHER_PRESETS.sunny;
+    var lookId = o.lookId || 'FL';
+
+    var rawStops = (targetZone - spotZone) + manualEvComp - ettrShift;
+    var clampedStops = Math.max(-2.5, Math.min(2.5, rawStops));
+    var brightness = Math.pow(2, clampedStops * 0.55);
+
+    var lookContrast = 1.0;
+    var lookSaturate = 1.0;
+    var lookSepia = 0.0;
+    if (lookId === 'VV' || lookId === 'VV2') {
+      lookContrast = 1.08;
+      lookSaturate = 1.22;
+    } else if (lookId === 'PT') {
+      lookContrast = 0.96;
+      lookSaturate = 1.04;
+    } else if (lookId === 'FL') {
+      lookContrast = 1.12;
+      lookSaturate = 0.94;
+    } else if (lookId === 'IN') {
+      lookContrast = 0.92;
+      lookSaturate = 0.85;
+      lookSepia = 0.08;
+    } else if (lookId === 'BW' || lookId === 'SE') {
+      lookSaturate = 0;
+      lookSepia = lookId === 'SE' ? 0.5 : 0;
+    }
+
+    var contrast = lookContrast * weather.contrastAdj;
+    var saturate = lookSaturate * weather.saturateAdj;
+    var sepia = Math.min(1, lookSepia + weather.warmSepia);
+    var cssFilter = 'brightness(' + brightness.toFixed(3) + ') contrast(' + contrast.toFixed(3) + ') saturate(' + saturate.toFixed(3) + ')' + (sepia > 0.005 ? ' sepia(' + sepia.toFixed(3) + ')' : '');
+
+    return {
+      previewStops: clampedStops,
+      brightness: brightness,
+      contrast: contrast,
+      saturate: saturate,
+      sepia: sepia,
+      cssFilter: cssFilter
+    };
+  }
+
+  function buildSceneWeatherGuidance(opts, gear) {
+    var o = opts || {};
+    var g = getGear(gear);
+    var scene = COLOR_SCENE_MODES[o.sceneId] || COLOR_SCENE_MODES.standard;
+    var weather = WEATHER_PRESETS[o.weatherId] || WEATHER_PRESETS.sunny;
+    var bothSharpNote = '';
+    if (scene.id === 'portrait_both') {
+      var sharp = solveBothSharp(g.lens.focal_mm[0], 2.0, 20.0, g.defaults.coc_mm, g, 1.0);
+      if (sharp && sharp.valid && sharp.achievable) {
+        bothSharpNote = g.lens.focal_mm[0] + 'mm 기준 2m+20m 동시 선명: 초점 ' + sharp.focusM.toFixed(1) + 'm · f/' + sharp.recommendedFNumber;
+      }
+    }
+    return {
+      scene: scene,
+      weather: weather,
+      bothSharpNote: bothSharpNote,
+      summaryLine: scene.label + ' · ' + weather.label + ' (' + weather.wbHint + ' · ' + weather.filterHint + ')'
+    };
+  }
+
   return {
     DEFAULT_GEAR: DEFAULT_GEAR,
     APERTURE_STOPS_THIRD: APERTURE_STOPS_THIRD,
@@ -3104,6 +3727,19 @@
     parseHeicExif: parseHeicExif,
     parsePhotoContainer: parsePhotoContainer,
     analyzePhotoPixels: analyzePhotoPixels,
-    analyzePhotoAndRecommend: analyzePhotoAndRecommend
+    analyzePhotoAndRecommend: analyzePhotoAndRecommend,
+    COLOR_ZONE_TARGETS: COLOR_ZONE_TARGETS,
+    COLOR_METER_FORMATS: COLOR_METER_FORMATS,
+    COLOR_SUBJECT_PRESETS: COLOR_SUBJECT_PRESETS,
+    COLOR_SCENE_MODES: COLOR_SCENE_MODES,
+    WEATHER_PRESETS: WEATHER_PRESETS,
+    srgbRgbToLuminance: srgbRgbToLuminance,
+    sampleSpotFromRgba: sampleSpotFromRgba,
+    luminanceToZone: luminanceToZone,
+    computeZoneExposureLadder: computeZoneExposureLadder,
+    optimizeColorZoneExposure: optimizeColorZoneExposure,
+    evaluateMeterContrast: evaluateMeterContrast,
+    computeMeterPreviewCss: computeMeterPreviewCss,
+    buildSceneWeatherGuidance: buildSceneWeatherGuidance
   };
 });

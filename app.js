@@ -3,7 +3,7 @@
 
   var Calc = window.Calc;
   var GEAR = Calc.DEFAULT_GEAR;
-  var VALID_VIEWS = ['setup', 'coach', 'tools'];
+  var VALID_VIEWS = ['setup', 'meter', 'coach', 'tools'];
   var VALID_MODES = ['video', 'sharp', 'backlight'];
   var PRESET_STORAGE_KEY = 'myCamtoolUserPresetsV12';
   var OUTDOOR_STORAGE_KEY = 'myCamtoolOutdoorV14';
@@ -45,6 +45,36 @@
       video: { fps: 24, profile: 'slog3', aperture: 2.8, ev: 15 },
       sharp: { focal: 35, sub: 2, bg: 10, cropMode: 'ff', coc: GEAR.defaults.coc_mm },
       backlight: { mode: 'photo_raw', diff: 5.0 },
+      meter: {
+        active: false,
+        locked: false,
+        normX: 0.5,
+        normY: 0.5,
+        sceneId: 'standard',
+        weatherId: 'sunny',
+        evComp: 0,
+        previewOn: true,
+        formatId: 'photo_raw',
+        targetZone: 5.0,
+        anchorEv: 15.0,
+        iso: 100,
+        shutterMode: 'photo_mech',
+        ndStops: 0,
+        purpose: 'general',
+        selectedFNumber: null,
+        spot: {
+          deltaEv: 0,
+          exactZone: 5.0,
+          zoneIndex: 5,
+          clipWarn: false,
+          clippedChannelLabel: '',
+          yLin: 0.18,
+          meanR: 118,
+          meanG: 118,
+          meanB: 118
+        },
+        spotA: null
+      },
       coach: {
         loaded: false,
         exifOnly: false,
@@ -107,6 +137,14 @@
   var sheetReturnEl = null;
   var sheetEscHandler = null;
   var lastHeadlines = {};
+  var meterStream = null;
+  var meterRafId = null;
+  var meterLastSampleTs = 0;
+  var meterReadCanvas = null;
+  var meterReadCtx = null;
+  var meterSaveBlobUrl = null;
+  var meterLastZoneHtml = '';
+  var meterLastComboHtml = '';
 
   function $(id) {
     return document.getElementById(id);
@@ -274,6 +312,10 @@
   function closeSheet() {
     var backdrop = $('app-sheet-backdrop');
     var sheet = $('app-sheet');
+    if (meterSaveBlobUrl) {
+      try { URL.revokeObjectURL(meterSaveBlobUrl); } catch (e) {}
+      meterSaveBlobUrl = null;
+    }
     if (sheetEscHandler) {
       document.removeEventListener('keydown', sheetEscHandler);
       sheetEscHandler = null;
@@ -327,7 +369,7 @@
       triggerEl: triggerEl,
       bodyHtml:
         '<div class="onboard-steps">' +
-          '<div class="onboard-step"><span class="onboard-num">1</span><span><strong>세팅</strong> — 영상 24p·둘다 선명·역광을 빛/상황 버튼만으로 바로 계산합니다.</span></div>' +
+          '<div class="onboard-step"><span class="onboard-num">1</span><span><strong>세팅 · 존 측광</strong> — 실시간 컬러 화면을 탭해 풍경·인물·날씨별 최적 세팅을 미리 봅니다.</span></div>' +
           '<div class="onboard-step"><span class="onboard-num">2</span><span><strong>사진 코치</strong> — 소니 .ARW 원본 · 아이폰 .HEIC · .JPG를 기기 안에서 바로 분석합니다.</span></div>' +
           '<div class="onboard-step"><span class="onboard-num">3</span><span><strong>태양 · 도구</strong> — 골든아워·CPL 방향, 수동 계산기, 우상단 야외 고대비 버튼을 지원합니다.</span></div>' +
         '</div>' +
@@ -555,6 +597,9 @@
     if (state.view === 'tools' && next !== 'tools') {
       stopCompass();
     }
+    if (state.view === 'meter' && next !== 'meter') {
+      stopMeterCamera();
+    }
     state.view = next;
     VALID_VIEWS.forEach(function (v) {
       var el = $('view-' + v);
@@ -605,13 +650,41 @@
       },
       coachGoal: state.coach.goal,
       coachFilter: state.coach.filterStops,
-      coachLook: state.coach.baseLook
+      coachLook: state.coach.baseLook,
+      meter: {
+        sceneId: state.meter.sceneId, weatherId: state.meter.weatherId, evComp: state.meter.evComp,
+        previewOn: state.meter.previewOn, formatId: state.meter.formatId, targetZone: state.meter.targetZone,
+        anchorEv: state.meter.anchorEv, iso: state.meter.iso, shutterMode: state.meter.shutterMode,
+        ndStops: state.meter.ndStops, purpose: state.meter.purpose, selectedFNumber: state.meter.selectedFNumber
+      }
     });
 
     if (state.view === 'setup') {
       if (state.setupMode === 'video') state.video = def.video;
       else if (state.setupMode === 'sharp') state.sharp = def.sharp;
       else state.backlight = def.backlight;
+    } else if (state.view === 'meter') {
+      state.meter.sceneId = def.meter.sceneId;
+      state.meter.weatherId = def.meter.weatherId;
+      state.meter.evComp = def.meter.evComp;
+      state.meter.previewOn = def.meter.previewOn;
+      state.meter.formatId = def.meter.formatId;
+      state.meter.targetZone = def.meter.targetZone;
+      state.meter.anchorEv = def.meter.anchorEv;
+      state.meter.iso = def.meter.iso;
+      state.meter.shutterMode = def.meter.shutterMode;
+      state.meter.ndStops = def.meter.ndStops;
+      state.meter.purpose = def.meter.purpose;
+      state.meter.selectedFNumber = def.meter.selectedFNumber;
+      state.meter.spotA = null;
+      syncInputValue($('meter-purpose'), state.meter.purpose);
+      syncPickerTrigger($('meter-purpose'));
+      syncInputValue($('meter-iso'), state.meter.iso);
+      syncPickerTrigger($('meter-iso'));
+      syncInputValue($('meter-shutter-mode'), state.meter.shutterMode);
+      syncPickerTrigger($('meter-shutter-mode'));
+      syncInputValue($('meter-nd'), state.meter.ndStops);
+      syncPickerTrigger($('meter-nd'));
     } else if (state.view === 'coach') {
       state.coach.goal = 'auto';
       state.coach.filterStops = 0;
@@ -636,6 +709,7 @@
       state.coach.goal = prev.coachGoal;
       state.coach.filterStops = prev.coachFilter;
       state.coach.baseLook = prev.coachLook;
+      if (prev.meter) Object.assign(state.meter, prev.meter);
       renderCurrentView();
       requestAnimationFrame(syncAllThumbs);
       hideToast();
@@ -1594,6 +1668,7 @@
 
   function renderCurrentView() {
     if (state.view === 'setup') renderSetupMode();
+    else if (state.view === 'meter') renderMeterView();
     else if (state.view === 'coach') renderCoachView();
     else {
       renderSunView();
@@ -2090,10 +2165,822 @@
     $('d-fov-crop').addEventListener('change', function (e) { state.calc.fovCrop = e.target.value; renderCalcTool(); });
 
     // Lifecycle & resize
+    wireMeterEvents();
     window.addEventListener('scroll', updateStickyBar, { passive: true });
     window.addEventListener('resize', function () { requestAnimationFrame(syncAllThumbs); }, { passive: true });
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) stopCompass();
+      if (document.hidden) {
+        stopCompass();
+        stopMeterCamera();
+      }
+    });
+    window.addEventListener('pagehide', function () {
+      stopMeterCamera();
+    });
+  }
+
+  /* =========================================================
+     Color Zone / Spot Light Meter (#view-meter)
+     ========================================================= */
+  function ensureMeterReadCanvas() {
+    if (!meterReadCanvas) {
+      meterReadCanvas = document.createElement('canvas');
+      meterReadCanvas.width = 160;
+      meterReadCanvas.height = 120;
+      meterReadCtx = meterReadCanvas.getContext('2d', { willReadFrequently: true });
+    }
+    return meterReadCtx;
+  }
+
+  function stopMeterLoop() {
+    if (meterRafId) {
+      cancelAnimationFrame(meterRafId);
+      meterRafId = null;
+    }
+  }
+
+  function stopMeterCamera() {
+    stopMeterLoop();
+    if (meterStream) {
+      try {
+        meterStream.getTracks().forEach(function (t) { t.stop(); });
+      } catch (e) {}
+      meterStream = null;
+    }
+    var video = $('meter-video');
+    if (video) {
+      try { video.srcObject = null; } catch (e) {}
+    }
+    if (state.meter.active === 'camera') {
+      state.meter.active = false;
+      state.meter.locked = false;
+    }
+  }
+
+  function getMeterSourceDimensions() {
+    var canvas = $('meter-freeze-canvas');
+    var video = $('meter-video');
+    if ((state.meter.locked || state.meter.active === 'photo') && canvas && !canvas.hidden && canvas.width > 0) {
+      return { el: canvas, w: canvas.width, h: canvas.height };
+    }
+    if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+      return { el: video, w: video.videoWidth, h: video.videoHeight };
+    }
+    return null;
+  }
+
+  function mapContainerTapToSourceNorm(clientX, clientY) {
+    var wrap = $('meter-vf-wrap');
+    if (!wrap) return { viewX: 0.5, viewY: 0.5, srcX: 0.5, srcY: 0.5 };
+    var rect = wrap.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return { viewX: 0.5, viewY: 0.5, srcX: 0.5, srcY: 0.5 };
+    var vx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    var vy = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    var src = getMeterSourceDimensions();
+    if (!src) return { viewX: vx, viewY: vy, srcX: vx, srcY: vy };
+    var scale = Math.max(rect.width / src.w, rect.height / src.h);
+    var dispW = src.w * scale;
+    var dispH = src.h * scale;
+    var offX = (dispW - rect.width) / 2;
+    var offY = (dispH - rect.height) / 2;
+    var sx = Math.max(0, Math.min(1, (vx * rect.width + offX) / dispW));
+    var sy = Math.max(0, Math.min(1, (vy * rect.height + offY) / dispH));
+    return { viewX: vx, viewY: vy, srcX: sx, srcY: sy };
+  }
+
+  function sampleMeterNow() {
+    var src = getMeterSourceDimensions();
+    if (!src) return;
+    var ctx = ensureMeterReadCanvas();
+    if (!ctx) return;
+    var rw = meterReadCanvas.width;
+    var rh = meterReadCanvas.height;
+    try {
+      ctx.drawImage(src.el, 0, 0, rw, rh);
+      var imgData = ctx.getImageData(0, 0, rw, rh);
+      var coords = state.meter.sourceNorm || { srcX: state.meter.normX, srcY: state.meter.normY };
+      var patch = Calc.sampleSpotFromRgba(imgData.data, rw, rh, coords.srcX, coords.srcY, 3);
+      var zoneRes = Calc.luminanceToZone(patch.yLin, 0.18);
+      state.meter.spot = {
+        deltaEv: zoneRes.deltaEv,
+        exactZone: zoneRes.exactZone,
+        zoneIndex: zoneRes.zoneIndex,
+        zoneRoman: zoneRes.zoneRoman,
+        drStatus: zoneRes.drStatus,
+        clipWarn: patch.clipWarn,
+        clippedChannelLabel: patch.clippedChannelLabel,
+        crushWarn: patch.crushWarn,
+        yLin: patch.yLin,
+        meanR: patch.meanR,
+        meanG: patch.meanG,
+        meanB: patch.meanB
+      };
+      renderMeterReadout();
+    } catch (e) {}
+  }
+
+  function meterLoopStep(ts) {
+    if (state.view !== 'meter' || state.meter.active !== 'camera' || state.meter.locked || document.hidden) {
+      meterRafId = null;
+      return;
+    }
+    if (!meterLastSampleTs || ts - meterLastSampleTs >= 120) {
+      meterLastSampleTs = ts;
+      sampleMeterNow();
+    }
+    meterRafId = requestAnimationFrame(meterLoopStep);
+  }
+
+  function startMeterLoop() {
+    stopMeterLoop();
+    meterLastSampleTs = 0;
+    meterRafId = requestAnimationFrame(meterLoopStep);
+  }
+
+  function startMeterCamera() {
+    var note = $('meter-status-note');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (note) note.textContent = '이 브라우저는 실시간 카메라를 지원하지 않습니다. 아래 사진 파일로 측광 테스트를 사용해 주세요.';
+      showToast('실시간 카메라 미지원 — 사진 파일 테스트를 이용하세요');
+      return;
+    }
+    stopMeterCamera();
+    if (note) note.textContent = '후면 컬러 카메라를 여는 중…';
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    }).then(function (stream) {
+      meterStream = stream;
+      var video = $('meter-video');
+      var freeze = $('meter-freeze-canvas');
+      if (freeze) freeze.hidden = true;
+      if (video) {
+        video.hidden = false;
+        video.setAttribute('playsinline', '');
+        video.muted = true;
+        video.autoplay = true;
+        video.srcObject = stream;
+        video.play().catch(function () {});
+      }
+      state.meter.active = 'camera';
+      state.meter.locked = false;
+      state.meter.normX = 0.5;
+      state.meter.normY = 0.5;
+      state.meter.sourceNorm = { srcX: 0.5, srcY: 0.5 };
+      renderMeterView();
+      startMeterLoop();
+    }).catch(function () {
+      if (note) note.textContent = '카메라 권한이 거부되었거나 HTTPS 연결이 아닙니다. 아래 "사진 파일로 측광 테스트"로 바로 사용할 수 있습니다.';
+      showToast('카메라 권한 필요 — 사진 파일로 테스트 가능');
+    });
+  }
+
+  function loadMeterPhotoFile(file) {
+    if (!file) return;
+    stopMeterCamera();
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      var freeze = $('meter-freeze-canvas');
+      var video = $('meter-video');
+      if (freeze) {
+        var maxSide = 1440;
+        var scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        freeze.width = Math.max(1, Math.round((img.naturalWidth || 800) * scale));
+        freeze.height = Math.max(1, Math.round((img.naturalHeight || 600) * scale));
+        var fctx = freeze.getContext('2d');
+        fctx.drawImage(img, 0, 0, freeze.width, freeze.height);
+        freeze.hidden = false;
+      }
+      if (video) video.hidden = true;
+      URL.revokeObjectURL(url);
+      state.meter.active = 'photo';
+      state.meter.locked = true;
+      state.meter.normX = 0.5;
+      state.meter.normY = 0.5;
+      state.meter.sourceNorm = { srcX: 0.5, srcY: 0.5 };
+      state.meter.spotA = null;
+      renderMeterView();
+      sampleMeterNow();
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      showToast('이미지를 불러올 수 없습니다');
+    };
+    img.src = url;
+  }
+
+  function renderMeterView() {
+    var empty = $('meter-empty');
+    var stage = $('meter-stage');
+    var isActive = !!state.meter.active;
+    if (empty) empty.hidden = isActive;
+    if (stage) stage.hidden = !isActive;
+    if (!isActive) return;
+
+    var pill = $('meter-mode-pill');
+    if (pill) {
+      if (state.meter.active === 'photo') pill.textContent = '사진 측광 · 컬러';
+      else pill.textContent = state.meter.locked ? '노출 고정 · 컬러' : '실시간 컬러';
+      pill.classList.toggle('is-locked', !!state.meter.locked);
+    }
+
+    var lockBtn = $('btn-meter-lock');
+    if (lockBtn) {
+      if (state.meter.active === 'photo') {
+        lockBtn.textContent = '카메라로';
+        lockBtn.classList.remove('is-active');
+      } else {
+        lockBtn.textContent = state.meter.locked ? '고정 해제' : '노출 고정';
+        lockBtn.classList.toggle('is-active', !!state.meter.locked);
+      }
+    }
+
+    document.querySelectorAll('#meter-scene-chips .chip').forEach(function (c) {
+      c.classList.toggle('active', c.getAttribute('data-mscene') === state.meter.sceneId);
+    });
+    document.querySelectorAll('#meter-weather-chips .chip').forEach(function (c) {
+      c.classList.toggle('active', c.getAttribute('data-mweather') === state.meter.weatherId);
+    });
+    document.querySelectorAll('#meter-format-chips .chip').forEach(function (c) {
+      c.classList.toggle('active', c.getAttribute('data-mfmt') === state.meter.formatId);
+    });
+    document.querySelectorAll('#meter-target-chips .chip').forEach(function (c) {
+      c.classList.toggle('active', Math.abs(Number(c.getAttribute('data-mtarget')) - state.meter.targetZone) < 0.05);
+    });
+    document.querySelectorAll('#meter-ev-chips .chip').forEach(function (c) {
+      c.classList.toggle('active', Math.abs(Number(c.getAttribute('data-mev')) - state.meter.anchorEv) < 0.05);
+    });
+
+    var prevBtn = $('btn-meter-preview-toggle');
+    if (prevBtn) {
+      prevBtn.classList.toggle('is-on', !!state.meter.previewOn);
+      prevBtn.setAttribute('aria-pressed', state.meter.previewOn ? 'true' : 'false');
+      prevBtn.textContent = state.meter.previewOn ? '미리보기 ON' : '미리보기 OFF';
+    }
+    var evCompSlider = $('meter-ev-comp');
+    if (evCompSlider) {
+      syncInputValue(evCompSlider, state.meter.evComp);
+      syncSliderFill(evCompSlider);
+    }
+    var evCompVal = $('meter-ev-comp-val');
+    if (evCompVal) {
+      var cSign = state.meter.evComp > 0 ? '+' : '';
+      evCompVal.textContent = cSign + state.meter.evComp.toFixed(1) + ' EV';
+    }
+
+    var evValEl = $('meter-ev-val');
+    if (evValEl) evValEl.textContent = state.meter.anchorEv.toFixed(1);
+    var sumEl = $('meter-anchor-summary');
+    if (sumEl) sumEl.textContent = 'EV ' + state.meter.anchorEv.toFixed(1) + ' · ISO ' + state.meter.iso;
+
+    renderMeterReadout();
+  }
+
+  function renderMeterReadout() {
+    var m = state.meter;
+    var spot = m.spot;
+    var reticle = $('meter-reticle');
+    if (reticle) {
+      reticle.style.left = (m.normX * 100).toFixed(1) + '%';
+      reticle.style.top = (m.normY * 100).toFixed(1) + '%';
+    }
+    var badge = $('meter-reticle-badge');
+    if (badge) {
+      var sign = spot.deltaEv >= 0 ? '+' : '';
+      var clipSuffix = spot.clipWarn ? (' · ' + spot.clippedChannelLabel + '포화') : '';
+      badge.textContent = '존 ' + spot.exactZone.toFixed(1) + ' · ' + sign + spot.deltaEv.toFixed(1) + ' EV' + clipSuffix;
+      badge.classList.toggle('is-clip', !!spot.clipWarn);
+    }
+
+    var pinA = $('meter-pin-a');
+    if (pinA) {
+      if (m.spotA) {
+        pinA.hidden = false;
+        pinA.style.left = (m.spotA.normX * 100).toFixed(1) + '%';
+        pinA.style.top = (m.spotA.normY * 100).toFixed(1) + '%';
+        var pinLbl = $('meter-pin-a-label');
+        if (pinLbl) pinLbl.textContent = 'A 존 ' + m.spotA.exactZone.toFixed(1);
+      } else {
+        pinA.hidden = true;
+      }
+    }
+
+    var guide = Calc.buildSceneWeatherGuidance({ sceneId: m.sceneId, weatherId: m.weatherId }, GEAR);
+    var opt = Calc.optimizeColorZoneExposure({
+      formatId: m.formatId,
+      purpose: m.purpose,
+      anchorEv: m.anchorEv,
+      targetZone: m.targetZone,
+      evComp: m.evComp,
+      focalMm: guide.scene.preferredFocalMm,
+      spotA: m.spotA || spot,
+      spotB: m.spotA ? spot : null,
+      iso: m.iso,
+      ndStops: m.ndStops,
+      shutterMode: m.shutterMode,
+      selectedFNumber: m.selectedFNumber
+    }, GEAR);
+
+    var preview = Calc.computeMeterPreviewCss({
+      spotZone: spot.exactZone,
+      targetZone: m.targetZone,
+      manualEvComp: m.evComp,
+      ettrShift: opt.ettrShift,
+      weatherId: m.weatherId,
+      lookId: guide.scene.lookId
+    });
+
+    var videoEl = $('meter-video');
+    var freezeEl = $('meter-freeze-canvas');
+    var activeFilter = m.previewOn ? preview.cssFilter : 'none';
+    if (videoEl) videoEl.style.filter = activeFilter;
+    if (freezeEl) freezeEl.style.filter = activeFilter;
+
+    var prevPill = $('meter-preview-pill');
+    if (prevPill) {
+      var pSign = preview.previewStops >= 0 ? '+' : '';
+      var dofHint = opt.ladder.selectedCombo.fNumber <= 3.2 ? '배경 흐림' : (opt.ladder.selectedCombo.fNumber >= 5.6 ? '풍경·배경 선명' : '균형 심도');
+      prevPill.textContent = m.previewOn
+        ? ('미리보기 ' + pSign + preview.previewStops.toFixed(1) + ' EV · ' + guide.scene.lookId + ' · ' + dofHint)
+        : ('원본 화면 · ' + dofHint);
+    }
+
+    var sel = opt.ladder.selectedCombo;
+    var readout = $('meter-readout');
+    if (readout) {
+      readout.classList.toggle('is-warn', opt.status === 'warn');
+      readout.classList.toggle('is-err', opt.status === 'err');
+    }
+
+    var headEl = $('meter-headline');
+    if (headEl) {
+      if (opt.videoInfo) {
+        headEl.textContent = '존 ' + spot.exactZone.toFixed(1) + ' · ' + sel.fLabel + ' · ' + opt.videoInfo.shutterLabel + ' (24p) · ISO ' + opt.ladder.iso;
+      } else {
+        headEl.textContent = '존 ' + spot.exactZone.toFixed(1) + ' · ' + sel.fLabel + ' · ' + sel.shutterLabel + ' · ISO ' + opt.ladder.iso;
+      }
+    }
+    var subEl = $('meter-sub');
+    if (subEl) {
+      subEl.textContent = guide.scene.label + ' · ' + guide.weather.label + ' · ' + opt.headline + ' · ' + opt.lookRecipe;
+    }
+    var advEl = $('meter-advice');
+    if (advEl) {
+      var extra = [];
+      if (guide.bothSharpNote) extra.push(guide.bothSharpNote);
+      extra.push(guide.weather.wbHint + ' · ' + guide.weather.filterHint);
+      if (sel.needsElectronic && !opt.videoInfo) extra.push('전자셔터(1/8000) 전환 권장');
+      if (sel.needsNd && !opt.videoInfo) extra.push('H&Y VND 감광 필요');
+      if (sel.diffractionWarn) extra.push('f/' + opt.ladder.diffractionLimit + ' 초과 회절 주의');
+      if (sel.handheldCaution && !opt.videoInfo) extra.push(guide.scene.preferredFocalMm + 'mm 손떨림 주의');
+      advEl.textContent = (m.sceneId !== 'standard' ? guide.scene.tip + ' ' : opt.advice) + ' [' + extra.join(' / ') + ']';
+    }
+
+    var scaleEl = $('meter-zone-scale');
+    if (scaleEl) {
+      var zoneHtml = opt.ladder.zoneScale.map(function (z) {
+        var deltaTxt = z.deltaFrom5 === 0 ? '기준' : ((z.deltaFrom5 > 0 ? '+' : '') + z.deltaFrom5 + '스톱');
+        return (
+          '<div class="meter-z-cell' + (z.isTarget ? ' is-target' : '') + '">' +
+            '<span class="meter-z-name">' + esc(z.label) + '</span>' +
+            '<span class="meter-z-ss">' + esc(z.shutterLabel) + '</span>' +
+            '<span class="meter-z-delta">' + esc(deltaTxt) + '</span>' +
+          '</div>'
+        );
+      }).join('');
+      if (zoneHtml !== meterLastZoneHtml) {
+        meterLastZoneHtml = zoneHtml;
+        scaleEl.innerHTML = zoneHtml;
+      }
+    }
+
+    var comboEl = $('meter-combo-strip');
+    if (comboEl) {
+      var comboHtml = opt.ladder.combos.map(function (c) {
+        var isSel = Math.abs(c.fNumber - sel.fNumber) < 0.05;
+        return (
+          '<button type="button" class="meter-combo-btn' + (isSel ? ' is-selected' : '') + (!c.inRange ? ' is-out' : '') + '" data-mf="' + c.fNumber + '">' +
+            '<span class="meter-combo-f">' + esc(c.fLabel) + '</span>' +
+            '<span class="meter-combo-s">' + esc(c.shutterLabel) + '</span>' +
+          '</button>'
+        );
+      }).join('');
+      if (comboHtml !== meterLastComboHtml) {
+        meterLastComboHtml = comboHtml;
+        comboEl.innerHTML = comboHtml;
+      }
+    }
+
+    var abBar = $('meter-ab-bar');
+    var abText = $('meter-ab-text');
+    var spotBtn = $('btn-meter-spot-a');
+    if (spotBtn) {
+      spotBtn.textContent = m.spotA ? 'A 해제' : '기준 A';
+      spotBtn.classList.toggle('is-active', !!m.spotA);
+    }
+    if (abBar && abText) {
+      if (m.spotA) {
+        var dr = Calc.evaluateMeterContrast(m.spotA, spot, m.formatId === 'video_slog3' ? 'video_slog3' : 'photo_raw', GEAR);
+        abBar.hidden = false;
+        abText.textContent = 'A↔B 명암차 ' + dr.stopDiff.toFixed(1) + '스톱 · ' + dr.evaluation.headline;
+      } else {
+        abBar.hidden = true;
+      }
+    }
+  }
+
+  function toggleMeterLock() {
+    var m = state.meter;
+    if (m.active === 'photo') {
+      startMeterCamera();
+      return;
+    }
+    if (m.active !== 'camera') return;
+    var video = $('meter-video');
+    var freeze = $('meter-freeze-canvas');
+    if (!m.locked) {
+      if (video && freeze && video.videoWidth > 0) {
+        freeze.width = video.videoWidth;
+        freeze.height = video.videoHeight;
+        freeze.getContext('2d').drawImage(video, 0, 0, freeze.width, freeze.height);
+        freeze.hidden = false;
+        video.hidden = true;
+      }
+      if (meterStream) {
+        try {
+          var track = meterStream.getVideoTracks()[0];
+          if (track && track.applyConstraints) {
+            track.applyConstraints({ advanced: [{ exposureMode: 'manual' }] }).catch(function () {});
+          }
+        } catch (e) {}
+      }
+      m.locked = true;
+      stopMeterLoop();
+      sampleMeterNow();
+    } else {
+      if (freeze) freeze.hidden = true;
+      if (video) video.hidden = false;
+      if (meterStream) {
+        try {
+          var track2 = meterStream.getVideoTracks()[0];
+          if (track2 && track2.applyConstraints) {
+            track2.applyConstraints({ advanced: [{ exposureMode: 'continuous' }] }).catch(function () {});
+          }
+        } catch (e) {}
+      }
+      m.locked = false;
+      startMeterLoop();
+    }
+    renderMeterView();
+  }
+
+  function toggleMeterSpotA() {
+    if (state.meter.spotA) {
+      state.meter.spotA = null;
+    } else {
+      state.meter.spotA = {
+        normX: state.meter.normX,
+        normY: state.meter.normY,
+        deltaEv: state.meter.spot.deltaEv,
+        exactZone: state.meter.spot.exactZone,
+        clipWarn: state.meter.spot.clipWarn,
+        clippedChannelLabel: state.meter.spot.clippedChannelLabel
+      };
+      showToast('기준 A 고정 — 다른 지점(하늘/그림자)을 탭해 비교하세요');
+    }
+    renderMeterReadout();
+  }
+
+  function clearMeterState() {
+    state.meter.spotA = null;
+    state.meter.selectedFNumber = null;
+    state.meter.normX = 0.5;
+    state.meter.normY = 0.5;
+    state.meter.sourceNorm = { srcX: 0.5, srcY: 0.5 };
+    if (state.meter.active === 'camera' && state.meter.locked) {
+      toggleMeterLock();
+    } else {
+      sampleMeterNow();
+      renderMeterView();
+    }
+  }
+
+  function buildMeterCardCanvas() {
+    var src = getMeterSourceDimensions();
+    if (!src) return null;
+    var m = state.meter;
+    var guide = Calc.buildSceneWeatherGuidance({ sceneId: m.sceneId, weatherId: m.weatherId }, GEAR);
+    var opt = Calc.optimizeColorZoneExposure({
+      formatId: m.formatId,
+      purpose: m.purpose,
+      anchorEv: m.anchorEv,
+      targetZone: m.targetZone,
+      evComp: m.evComp,
+      focalMm: guide.scene.preferredFocalMm,
+      spotA: m.spotA || m.spot,
+      spotB: m.spotA ? m.spot : null,
+      iso: m.iso,
+      ndStops: m.ndStops,
+      shutterMode: m.shutterMode,
+      selectedFNumber: m.selectedFNumber
+    }, GEAR);
+    var sel = opt.ladder.selectedCombo;
+
+    var cardW = 1080;
+    var photoH = Math.round(cardW * (src.h / src.w));
+    var footerH = 196;
+    var canvas = document.createElement('canvas');
+    canvas.width = cardW;
+    canvas.height = photoH + footerH;
+    var ctx = canvas.getContext('2d');
+    if (m.previewOn) {
+      var prev = Calc.computeMeterPreviewCss({
+        spotZone: m.spot.exactZone,
+        targetZone: m.targetZone,
+        manualEvComp: m.evComp,
+        ettrShift: opt.ettrShift,
+        weatherId: m.weatherId,
+        lookId: guide.scene.lookId
+      });
+      ctx.save();
+      ctx.filter = prev.cssFilter;
+      ctx.drawImage(src.el, 0, 0, cardW, photoH);
+      ctx.restore();
+    } else {
+      ctx.drawImage(src.el, 0, 0, cardW, photoH);
+    }
+
+    // Draw target reticle on color frame
+    var rx = (m.sourceNorm ? m.sourceNorm.srcX : m.normX) * cardW;
+    var ry = (m.sourceNorm ? m.sourceNorm.srcY : m.normY) * photoH;
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(rx, ry, 24, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Footer bar
+    ctx.fillStyle = '#080A0F';
+    ctx.fillRect(0, photoH, cardW, footerH);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = 'bold 36px -apple-system, BlinkMacSystemFont, sans-serif';
+    var ssLabel = opt.videoInfo ? (opt.videoInfo.shutterLabel + ' (24p)') : sel.shutterLabel;
+    ctx.fillText('존 ' + m.spot.exactZone.toFixed(1) + ' · ' + sel.fLabel + ' · ' + ssLabel + ' · ISO ' + opt.ladder.iso, 36, photoH + 60);
+
+    ctx.fillStyle = opt.status === 'err' ? '#FB7185' : (opt.status === 'warn' ? '#FBBF24' : '#7DD3FC');
+    ctx.font = '600 24px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillText(opt.headline + ' · ' + opt.lookRecipe, 36, photoH + 106);
+
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '500 21px -apple-system, BlinkMacSystemFont, sans-serif';
+    var d = new Date();
+    var ts = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    ctx.fillText('Sony a7C II · Tamron 35-100 F/2.8 · ' + ts, 36, photoH + 154);
+
+    return canvas;
+  }
+
+  function saveMeterCard() {
+    var card = buildMeterCardCanvas();
+    if (!card) {
+      showToast('저장할 화면이 없습니다');
+      return;
+    }
+    card.toBlob(function (blob) {
+      if (!blob) {
+        showToast('이미지 생성에 실패했습니다');
+        return;
+      }
+      var filename = 'camtool-zone-' + todayIso() + '.jpg';
+      var file = (typeof File === 'function') ? new File([blob], filename, { type: 'image/jpeg' }) : null;
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: '컬러 존 측광 카드' }).catch(function () {
+          openMeterSaveSheet(blob, filename);
+        });
+        return;
+      }
+      openMeterSaveSheet(blob, filename);
+    }, 'image/jpeg', 0.92);
+  }
+
+  function openMeterSaveSheet(blob, filename) {
+    if (meterSaveBlobUrl) {
+      try { URL.revokeObjectURL(meterSaveBlobUrl); } catch (e) {}
+    }
+    meterSaveBlobUrl = URL.createObjectURL(blob);
+    openSheet({
+      title: '컬러 존 측광 카드 저장',
+      triggerEl: $('btn-meter-save'),
+      bodyHtml:
+        '<div class="meter-save-preview">' +
+          '<img src="' + meterSaveBlobUrl + '" alt="컬러 존 측광 카드">' +
+          '<p class="meter-save-hint">iPhone에서는 이미지를 길게 눌러 "사진 앱에 저장"하거나 아래 저장 버튼을 누르세요.</p>' +
+          '<a class="primary-cta" href="' + meterSaveBlobUrl + '" download="' + esc(filename) + '" style="text-align:center;text-decoration:none;display:block">이미지 파일 저장</a>' +
+        '</div>'
+    });
+  }
+
+  function wireMeterEvents() {
+    var startBtn = $('btn-meter-start');
+    if (startBtn) startBtn.addEventListener('click', startMeterCamera);
+
+    var photoTrigger = $('btn-meter-photo-trigger');
+    var photoReopen = $('btn-meter-photo-reopen');
+    var photoInput = $('meter-photo-input');
+    if (photoTrigger && photoInput) photoTrigger.addEventListener('click', function () { photoInput.click(); });
+    if (photoReopen && photoInput) photoReopen.addEventListener('click', function () { photoInput.click(); });
+    if (photoInput) {
+      photoInput.addEventListener('change', function (e) {
+        if (e.target.files && e.target.files[0]) {
+          loadMeterPhotoFile(e.target.files[0]);
+          e.target.value = '';
+        }
+      });
+    }
+
+    var vfWrap = $('meter-vf-wrap');
+    if (vfWrap) {
+      vfWrap.addEventListener('pointerdown', function (e) {
+        if (e.target.closest('button')) return;
+        var mapped = mapContainerTapToSourceNorm(e.clientX, e.clientY);
+        state.meter.normX = mapped.viewX;
+        state.meter.normY = mapped.viewY;
+        state.meter.sourceNorm = { srcX: mapped.srcX, srcY: mapped.srcY };
+        sampleMeterNow();
+      });
+    }
+
+    var fmtChips = $('meter-format-chips');
+    if (fmtChips) {
+      fmtChips.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip');
+        if (!b) return;
+        var prevFmt = state.meter.formatId;
+        state.meter.formatId = b.getAttribute('data-mfmt');
+        if (state.meter.formatId === 'video_slog3' && state.meter.iso < GEAR.camera.slog3_min_iso.value) {
+          state.meter.iso = GEAR.camera.slog3_min_iso.value;
+          syncInputValue($('meter-iso'), state.meter.iso);
+          syncPickerTrigger($('meter-iso'));
+        } else if (prevFmt === 'video_slog3' && state.meter.formatId !== 'video_slog3' && state.meter.iso === GEAR.camera.slog3_min_iso.value) {
+          state.meter.iso = GEAR.camera.iso_photo.native[0];
+          syncInputValue($('meter-iso'), state.meter.iso);
+          syncPickerTrigger($('meter-iso'));
+        }
+        renderMeterView();
+      });
+    }
+
+    var sceneChips = $('meter-scene-chips');
+    if (sceneChips) {
+      sceneChips.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip');
+        if (!b) return;
+        var sid = b.getAttribute('data-mscene');
+        var scene = Calc.COLOR_SCENE_MODES[sid];
+        if (!scene) return;
+        state.meter.sceneId = sid;
+        state.meter.targetZone = scene.targetZone;
+        state.meter.purpose = scene.purpose;
+        state.meter.selectedFNumber = scene.preferredF;
+        syncInputValue($('meter-purpose'), scene.purpose);
+        syncPickerTrigger($('meter-purpose'));
+        renderMeterView();
+      });
+    }
+
+    var weatherChips = $('meter-weather-chips');
+    if (weatherChips) {
+      weatherChips.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip');
+        if (!b) return;
+        var wid = b.getAttribute('data-mweather');
+        var w = Calc.WEATHER_PRESETS[wid];
+        if (!w) return;
+        state.meter.weatherId = wid;
+        state.meter.anchorEv = w.ev;
+        state.meter.evComp = w.evComp;
+        renderMeterView();
+      });
+    }
+
+    var prevToggle = $('btn-meter-preview-toggle');
+    if (prevToggle) {
+      prevToggle.addEventListener('click', function () {
+        state.meter.previewOn = !state.meter.previewOn;
+        renderMeterView();
+      });
+    }
+
+    var evCompEl = $('meter-ev-comp');
+    if (evCompEl) {
+      evCompEl.addEventListener('input', function (e) {
+        var v = parseFloat(e.target.value);
+        if (isFinite(v)) {
+          state.meter.evComp = v;
+          renderMeterView();
+        }
+      });
+    }
+
+    var targetChips = $('meter-target-chips');
+    if (targetChips) {
+      targetChips.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip');
+        if (!b) return;
+        state.meter.targetZone = Number(b.getAttribute('data-mtarget'));
+        renderMeterView();
+      });
+    }
+
+    var comboStrip = $('meter-combo-strip');
+    if (comboStrip) {
+      comboStrip.addEventListener('click', function (e) {
+        var b = e.target.closest('.meter-combo-btn');
+        if (!b) return;
+        state.meter.selectedFNumber = Number(b.getAttribute('data-mf'));
+        renderMeterReadout();
+      });
+    }
+
+    var lockBtn = $('btn-meter-lock');
+    if (lockBtn) lockBtn.addEventListener('click', toggleMeterLock);
+
+    var spotABtn = $('btn-meter-spot-a');
+    if (spotABtn) spotABtn.addEventListener('click', toggleMeterSpotA);
+
+    var clearBtn = $('btn-meter-clear');
+    if (clearBtn) clearBtn.addEventListener('click', clearMeterState);
+
+    var saveBtn = $('btn-meter-save');
+    if (saveBtn) saveBtn.addEventListener('click', saveMeterCard);
+
+    var toBackBtn = $('btn-meter-to-backlight');
+    if (toBackBtn) {
+      toBackBtn.addEventListener('click', function () {
+        if (!state.meter.spotA) return;
+        var diff = Math.abs(state.meter.spot.deltaEv - state.meter.spotA.deltaEv);
+        state.backlight.diff = Math.max(1, Math.min(10, Math.round(diff * 2) / 2));
+        setView('setup');
+        setSetupMode('backlight');
+        showToast('측정한 명암차를 역광 탭에 적용했습니다');
+      });
+    }
+
+    var toVideoBtn = $('btn-meter-to-video');
+    if (toVideoBtn) {
+      toVideoBtn.addEventListener('click', function () {
+        state.video.ev = Math.max(4, Math.min(17, Math.round(state.meter.anchorEv * 2) / 2));
+        setView('setup');
+        setSetupMode('video');
+        showToast('기준 EV를 영상 24p 탭에 적용했습니다');
+      });
+    }
+
+    var evMinus = $('btn-meter-ev-minus');
+    var evPlus = $('btn-meter-ev-plus');
+    if (evMinus) evMinus.addEventListener('click', function () {
+      state.meter.anchorEv = Math.max(3, Math.round((state.meter.anchorEv - 0.5) * 10) / 10);
+      renderMeterView();
+    });
+    if (evPlus) evPlus.addEventListener('click', function () {
+      state.meter.anchorEv = Math.min(17, Math.round((state.meter.anchorEv + 0.5) * 10) / 10);
+      renderMeterView();
+    });
+
+    var evChips = $('meter-ev-chips');
+    if (evChips) {
+      evChips.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip');
+        if (!b) return;
+        state.meter.anchorEv = Number(b.getAttribute('data-mev'));
+        renderMeterView();
+      });
+    }
+
+    var purposeSel = $('meter-purpose');
+    if (purposeSel) purposeSel.addEventListener('change', function (e) {
+      state.meter.purpose = e.target.value;
+      state.meter.selectedFNumber = null;
+      renderMeterReadout();
+    });
+
+    var isoSel = $('meter-iso');
+    if (isoSel) isoSel.addEventListener('change', function (e) {
+      state.meter.iso = Number(e.target.value);
+      renderMeterView();
+    });
+
+    var modeSel = $('meter-shutter-mode');
+    if (modeSel) modeSel.addEventListener('change', function (e) {
+      state.meter.shutterMode = e.target.value;
+      renderMeterReadout();
+    });
+
+    var ndSel = $('meter-nd');
+    if (ndSel) ndSel.addEventListener('change', function (e) {
+      state.meter.ndStops = Number(e.target.value);
+      renderMeterReadout();
     });
   }
 

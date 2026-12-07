@@ -1501,19 +1501,19 @@ input[type="range"]:active::-webkit-slider-thumb {
 }
 
 /* =========================================================
-   3-Tab Floating Liquid Glass Bottom Dock
+   4-Tab Floating Liquid Glass Bottom Dock
    ========================================================= */
 .bottom-nav {
   position: fixed;
   left: 50%;
   bottom: calc(10px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  width: min(356px, calc(100vw - 24px));
+  width: min(392px, calc(100vw - 20px));
   height: var(--dock-h);
   padding: 5px;
   z-index: 50;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   border-radius: var(--radius-pill);
   background: var(--glass-dock);
   border: 0.5px solid rgba(255, 255, 255, 0.14);
@@ -1784,6 +1784,485 @@ html.is-outdoor .nav-thumb {
 html.is-outdoor .seg-thumb {
   background: rgba(255, 255, 255, 0.2);
   border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+/* =========================================================
+   Color Zone / Spot Meter (#view-meter)
+   ========================================================= */
+.glass-card {
+  border-radius: var(--radius-card, 18px);
+  background: var(--surface, rgba(255, 255, 255, 0.055));
+  border: 0.5px solid var(--glass-rim, rgba(255, 255, 255, 0.14));
+  box-shadow: inset 0 1px 0 var(--glass-hi, rgba(255, 255, 255, 0.12));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-row .chip {
+  flex: 1 1 auto;
+  min-width: 72px;
+}
+
+.meter-empty {
+  padding: 22px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.meter-empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  color: var(--accent-cool, #7dd3fc);
+}
+
+.meter-empty-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.meter-empty-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.meter-empty-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+  max-width: 34ch;
+}
+
+.meter-empty-actions {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.meter-empty-note {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
+.meter-stage {
+  display: grid;
+  gap: 12px;
+}
+
+.meter-vf-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #05070b;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+.meter-vf-wrap video,
+.meter-vf-wrap canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.meter-vf-top {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.meter-vf-top-btns {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.meter-vf-bottom {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.meter-preview-pill {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #e0f2fe;
+  background: rgba(8, 10, 15, 0.76);
+  border: 0.5px solid rgba(125, 211, 252, 0.35);
+}
+
+.meter-vf-mini-btn.is-on {
+  background: rgba(14, 165, 233, 0.32);
+  border-color: rgba(125, 211, 252, 0.65);
+  color: #e0f2fe;
+}
+
+.meter-evcomp-row {
+  display: grid;
+  gap: 4px;
+}
+
+.meter-evcomp-row strong {
+  color: var(--accent-cool, #7dd3fc);
+  font-variant-numeric: tabular-nums;
+}
+
+.meter-mode-pill,
+.meter-vf-mini-btn {
+  pointer-events: auto;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #f8fafc;
+  background: rgba(8, 10, 15, 0.72);
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.meter-vf-mini-btn {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.meter-mode-pill.is-locked {
+  background: rgba(220, 38, 38, 0.85);
+  border-color: rgba(254, 202, 202, 0.5);
+}
+
+.meter-reticle {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.meter-reticle-ring {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #f43f5e;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75), inset 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+.meter-reticle-badge {
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgba(8, 10, 15, 0.84);
+  border: 1px solid rgba(244, 63, 94, 0.65);
+}
+
+.meter-reticle-badge.is-clip {
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+
+.meter-pin-a {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.meter-pin-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #38bdf8;
+  border: 2px solid #fff;
+}
+
+.meter-pin-label {
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #e0f2fe;
+  background: rgba(8, 10, 15, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.6);
+}
+
+.meter-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.meter-readout {
+  padding: 12px 14px;
+  display: grid;
+  gap: 4px;
+}
+
+.meter-headline {
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.meter-sub {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-cool, #7dd3fc);
+}
+
+.meter-readout.is-warn .meter-sub { color: #fbbf24; }
+.meter-readout.is-err .meter-sub { color: #fb7185; }
+
+.meter-advice {
+  font-size: 12px;
+  line-height: 1.42;
+  color: var(--text-2);
+}
+
+.meter-chip-group {
+  display: grid;
+  gap: 6px;
+}
+
+.meter-group-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.meter-zone-scale {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.meter-z-cell {
+  padding: 7px 4px;
+  border-radius: 12px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.meter-z-cell.is-target {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.6);
+}
+
+.meter-z-name { font-size: 10.5px; color: var(--text-3); font-weight: 600; }
+.meter-z-cell.is-target .meter-z-name { color: #fda4af; }
+.meter-z-ss { font-size: 12.5px; font-weight: 700; color: var(--text); }
+.meter-z-delta { font-size: 10px; color: var(--text-3); }
+
+.meter-combo-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(54px, 1fr));
+  gap: 6px;
+}
+
+.meter-combo-btn {
+  min-height: 44px;
+  padding: 7px 4px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  display: grid;
+  gap: 2px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.meter-combo-btn.is-selected {
+  background: rgba(220, 38, 38, 0.24);
+  border-color: rgba(248, 113, 113, 0.78);
+}
+
+.meter-combo-btn.is-out {
+  opacity: 0.48;
+}
+
+.meter-combo-f { font-size: 11px; font-weight: 700; color: var(--text-2); }
+.meter-combo-s { font-size: 12px; font-weight: 700; }
+.meter-combo-btn.is-selected .meter-combo-f { color: #fecaca; }
+
+.meter-ab-bar {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.meter-ab-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e0f2fe;
+}
+
+.meter-ab-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.meter-actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+
+.meter-act-btn {
+  min-height: 44px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.meter-act-btn.is-active {
+  background: rgba(220, 38, 38, 0.28);
+  border-color: rgba(248, 113, 113, 0.75);
+}
+
+.meter-act-btn.is-save {
+  background: rgba(220, 38, 38, 0.85);
+  border-color: rgba(254, 202, 202, 0.45);
+  color: #fff;
+}
+
+.meter-anchor-summary {
+  margin-left: auto;
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.meter-ev-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.step-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.meter-ev-chips {
+  margin: 6px 0 8px;
+}
+
+.meter-save-preview {
+  display: grid;
+  gap: 10px;
+}
+
+.meter-save-preview img {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.meter-save-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+html.is-outdoor .glass-card,
+html.is-outdoor .meter-mode-pill,
+html.is-outdoor .meter-vf-mini-btn,
+html.is-outdoor .meter-preview-pill,
+html.is-outdoor .meter-reticle-badge,
+html.is-outdoor .meter-pin-label,
+html.is-outdoor .meter-z-cell,
+html.is-outdoor .meter-combo-btn,
+html.is-outdoor .meter-act-btn {
+  background: #0D111A;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-width: 1.5px;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .meter-stage {
+    grid-template-columns: minmax(260px, 1.05fr) 1fr;
+    align-items: start;
+  }
+  .meter-vf-wrap {
+    max-height: calc(100dvh - 130px);
+  }
 }
 
 /* =========================================================

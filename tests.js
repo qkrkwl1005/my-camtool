@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v14'") !== -1, 'sw.js bumps cache version to my-camtool-v14');
+assert(swJs.indexOf("'my-camtool-v15'") !== -1, 'sw.js bumps cache version to my-camtool-v15');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1305,6 +1305,173 @@ assert(
     appJs.indexOf('applyOutdoorMode(') !== -1 &&
     appJs.indexOf('deviceorientationabsolute') !== -1,
     'app.js wires custom glass pickers, preset naming/rename, outdoor mode, and hardened iOS compass'
+  );
+})();
+
+// 35. Color Zone / Spot Meter (Live Viewfinder & Color Optimization)
+(function () {
+  var lumBlack = Calc.srgbRgbToLuminance(0, 0, 0);
+  assert(lumBlack.yLin === 0 && lumBlack.crushed === true && lumBlack.clippedChannels.length === 0, 'srgbRgbToLuminance handles pure black');
+
+  var lumRedClip = Calc.srgbRgbToLuminance(252, 80, 70);
+  assert(lumRedClip.clippedChannels.length === 1 && lumRedClip.clippedChannels[0] === 'R', 'srgbRgbToLuminance detects single-channel R clipping');
+
+  var lumGray = Calc.srgbRgbToLuminance(118, 118, 118);
+  assertClose(lumGray.yLin, 0.18, 0.015, 'srgbRgbToLuminance maps ~118 sRGB gray near 0.18 linear');
+
+  // Split 4x2 RGBA buffer: left dark (20,20,20), right bright red-clipped (250,240,240)
+  var w = 4, h = 2;
+  var buf = new Uint8Array(w * h * 4);
+  for (var py = 0; py < h; py++) {
+    for (var px = 0; px < w; px++) {
+      var idx = (py * w + px) * 4;
+      var bright = px >= 2;
+      buf[idx] = bright ? 250 : 20;
+      buf[idx + 1] = bright ? 240 : 20;
+      buf[idx + 2] = bright ? 240 : 20;
+      buf[idx + 3] = 255;
+    }
+  }
+  var leftPatch = Calc.sampleSpotFromRgba(buf, w, h, 0.0, 0.0, 0);
+  var rightPatch = Calc.sampleSpotFromRgba(buf, w, h, 1.0, 1.0, 0);
+  assert(leftPatch.pixelCount === 1 && leftPatch.yLin < 0.01, 'sampleSpotFromRgba clamps edges cleanly on left dark patch');
+  assert(rightPatch.clipWarn === true && rightPatch.clippedChannelLabel.indexOf('R') !== -1, 'sampleSpotFromRgba flags R clipping on bright patch');
+
+  var zMid = Calc.luminanceToZone(0.18, 0.18);
+  assertClose(zMid.exactZone, 5.0, 0.01, 'luminanceToZone maps 0.18/0.18 to Zone 5.0');
+  var zZeroFloor = Calc.luminanceToZone(0, 0.18);
+  assert(isFinite(zZeroFloor.deltaEv) && zZeroFloor.exactZone >= 0, 'luminanceToZone floors 0 luminance safely');
+
+  var ladderMech = Calc.computeZoneExposureLadder({
+    anchorEv: 15.5,
+    spotDeltaEv: 0,
+    targetZone: 5,
+    iso: 100,
+    shutterMode: 'photo_mech',
+    selectedFNumber: 2.8
+  }, gearJson);
+  assert(ladderMech.selectedCombo.inRange === false && ladderMech.selectedCombo.needsElectronic === true, 'computeZoneExposureLadder flags f/2.8 at EV15.5 as needing electronic shutter');
+
+  var ladderVnd = Calc.computeZoneExposureLadder({
+    anchorEv: 16.5,
+    spotDeltaEv: 0,
+    targetZone: 5,
+    iso: 100,
+    shutterMode: 'photo_mech',
+    selectedFNumber: 2.8
+  }, gearJson);
+  assert(ladderVnd.selectedCombo.inRange === false && ladderVnd.selectedCombo.needsNd === true, 'computeZoneExposureLadder flags f/2.8 at EV16.5 as needing VND');
+
+  var ladderDiff = Calc.computeZoneExposureLadder({
+    anchorEv: 15,
+    spotDeltaEv: 0,
+    targetZone: 5,
+    iso: 100,
+    selectedFNumber: 16
+  }, gearJson);
+  assert(ladderDiff.selectedCombo.diffractionWarn === true, 'computeZoneExposureLadder flags f/16 > diffraction limit');
+
+  var customGear = JSON.parse(JSON.stringify(gearJson));
+  customGear.lens.aperture.max = 4;
+  customGear.lens.aperture.min = 11;
+  var ladderCustom = Calc.computeZoneExposureLadder({ anchorEv: 14, iso: 100 }, customGear);
+  assert(ladderCustom.combos[0].fNumber === 4 && ladderCustom.combos[ladderCustom.combos.length - 1].fNumber === 11, 'computeZoneExposureLadder clamps combos to custom gear aperture bounds');
+
+  // Color optimization: skin Zone 5.7 + bright sky +3.2 EV -> triggers JPEG highlight protection
+  var optJpeg = Calc.optimizeColorZoneExposure({
+    formatId: 'photo_jpeg',
+    purpose: 'portrait',
+    anchorEv: 15,
+    targetZone: 5.7,
+    spotA: { deltaEv: 0, clipWarn: false, clippedChannelLabel: '' },
+    spotB: { deltaEv: 3.2, clipWarn: false, clippedChannelLabel: '' },
+    iso: 100
+  }, gearJson);
+  assert(optJpeg.status === 'warn' && optJpeg.ettrShift > 1.0 && optJpeg.meteringMode === '하이라이트 중점', 'optimizeColorZoneExposure protects highlights on high-contrast JPEG portrait');
+
+  var drCheck = Calc.evaluateMeterContrast({ deltaEv: -2.0 }, { deltaEv: 4.5 }, 'photo_raw', gearJson);
+  assertClose(drCheck.stopDiff, 6.5, 0.01, 'evaluateMeterContrast computes A<->B stop difference');
+
+  assert(
+    indexHtml.indexOf('id="view-meter"') !== -1 &&
+    indexHtml.indexOf('data-tab="meter"') !== -1 &&
+    indexHtml.indexOf('id="meter-video"') !== -1 &&
+    indexHtml.indexOf('id="btn-meter-save"') !== -1,
+    'index.html wires 4th bottom-nav tab and Color Zone Meter DOM'
+  );
+  assert(
+    appJs.indexOf('stopMeterCamera(') !== -1 &&
+    appJs.indexOf('buildMeterCardCanvas(') !== -1 &&
+    appJs.indexOf('optimizeColorZoneExposure(') !== -1 &&
+    appJs.indexOf('computeMeterPreviewCss(') !== -1 &&
+    appJs.indexOf('buildSceneWeatherGuidance(') !== -1,
+    'app.js wires Color Zone Meter camera lifecycle, optimizer, live preview, and card export'
+  );
+
+  var prevBright = Calc.computeMeterPreviewCss({
+    spotZone: 4.0,
+    targetZone: 5.7,
+    manualEvComp: 0,
+    ettrShift: 0,
+    weatherId: 'cloudy',
+    lookId: 'PT'
+  });
+  assert(prevBright.previewStops > 1.5 && prevBright.brightness > 1.5 && prevBright.cssFilter.indexOf('brightness(') !== -1, 'computeMeterPreviewCss brightens preview when lifting dark skin to Zone 5.7');
+
+  var prevDark = Calc.computeMeterPreviewCss({
+    spotZone: 8.0,
+    targetZone: 7.0,
+    manualEvComp: -0.3,
+    ettrShift: 0,
+    weatherId: 'sunny',
+    lookId: 'VV'
+  });
+  assert(prevDark.previewStops < -1.0 && prevDark.brightness < 0.8 && prevDark.saturate > 1.2, 'computeMeterPreviewCss darkens and boosts saturation for sunny VV sky protection');
+
+  var guideBoth = Calc.buildSceneWeatherGuidance({ sceneId: 'portrait_both', weatherId: 'sunset' }, gearJson);
+  assert(guideBoth.scene.preferredF === 10 && guideBoth.bothSharpNote.indexOf('f/10') !== -1 && guideBoth.weather.ev === 10.5, 'buildSceneWeatherGuidance integrates solveBothSharp for portrait_both (f/10) and sunset EV');
+
+  // Regression: zoneScale target alignment & direction (Zone 3 faster/darker, Zone 7 slower/brighter)
+  var ladderAlign = Calc.computeZoneExposureLadder({
+    anchorEv: 15,
+    spotDeltaEv: 0,
+    targetZone: 7,
+    iso: 100,
+    selectedFNumber: 8
+  }, gearJson);
+  var z7 = ladderAlign.zoneScale.filter(function (z) { return z.zone === 7; })[0];
+  var z3 = ladderAlign.zoneScale.filter(function (z) { return z.zone === 3; })[0];
+  assert(z7.isTarget === true && z7.shutterLabel === ladderAlign.selectedCombo.shutterLabel, 'zoneScale target Zone 7 matches selectedCombo shutter');
+  assert(Calc.parseShutter(z3.shutterLabel) < Calc.parseShutter(z7.shutterLabel), 'zoneScale Zone 3 is faster than Zone 7');
+
+  // Regression: video_slog3 lookRecipe & evComp effect
+  var optVideo = Calc.optimizeColorZoneExposure({
+    formatId: 'video_slog3',
+    anchorEv: 15,
+    targetZone: 5,
+    iso: 800,
+    selectedFNumber: 2.8
+  }, gearJson);
+  assert(optVideo.videoInfo && optVideo.videoInfo.shutterLabel === '1/50' && optVideo.lookRecipe.indexOf('VND') !== -1, 'optimizeColorZoneExposure computes S-Log3 1/50 and VND readout');
+
+  var ladderEvComp = Calc.computeZoneExposureLadder({ anchorEv: 15, targetZone: 5, evComp: 1.0, iso: 100, selectedFNumber: 8 }, gearJson);
+  assertClose(ladderEvComp.targetEv100, 14.0, 0.01, 'computeZoneExposureLadder lowers targetEv100 by +1.0 evComp');
+
+  var styleCss = fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8');
+  assert(
+    styleCss.indexOf('.glass-card {') !== -1 &&
+    styleCss.indexOf('.chip-row {') !== -1 &&
+    indexHtml.indexOf('class="primary-cta" id="btn-meter-start"') !== -1 &&
+    appJs.indexOf("else if (state.view === 'meter')") !== -1,
+    'style.css, index.html, and app.js wire glass-card, chip-row, primary-cta, and meter reset'
+  );
+
+  assert(
+    indexHtml.indexOf('id="meter-scene-chips"') !== -1 &&
+    indexHtml.indexOf('id="meter-weather-chips"') !== -1 &&
+    indexHtml.indexOf('id="meter-ev-comp"') !== -1 &&
+    indexHtml.indexOf('id="btn-meter-preview-toggle"') !== -1,
+    'index.html wires scene, weather, EV comp slider, and live preview toggle'
   );
 })();
 
