@@ -741,7 +741,13 @@
       coachGoal: state.coach.goal,
       coachFilter: state.coach.filterStops,
       coachLook: state.coach.baseLook,
+      coachVideoProfile: state.coach.videoProfile,
+      coachVideoFps: state.coach.videoFps,
+      calc: state.calc,
       meter: {
+        meteringMode: state.meter.meteringMode, focalMm: state.meter.focalMm,
+        subjectM: state.meter.subjectM, bgM: state.meter.bgM, zebraOn: state.meter.zebraOn,
+        spotA: state.meter.spotA,
         sceneId: state.meter.sceneId, weatherId: state.meter.weatherId, evComp: state.meter.evComp,
         previewOn: state.meter.previewOn, formatId: state.meter.formatId, targetZone: state.meter.targetZone,
         anchorEv: state.meter.anchorEv, iso: state.meter.iso, shutterMode: state.meter.shutterMode,
@@ -813,7 +819,32 @@
       state.coach.goal = prev.coachGoal;
       state.coach.filterStops = prev.coachFilter;
       state.coach.baseLook = prev.coachLook;
-      if (prev.meter) Object.assign(state.meter, prev.meter);
+      if (prev.coachVideoProfile) state.coach.videoProfile = prev.coachVideoProfile;
+      if (prev.coachVideoFps) state.coach.videoFps = prev.coachVideoFps;
+      if (prev.calc) {
+        Object.assign(state.calc, prev.calc);
+        syncInputValue($('d-exp-mode'), state.calc.expMode);
+        syncInputValue($('d-exp-solve'), state.calc.solveFor);
+        syncInputValue($('d-exp-aperture'), state.calc.ap);
+        syncInputValue($('d-exp-nd'), state.calc.ndStops);
+        syncInputValue($('d-exp-profile'), state.calc.movieProfile);
+        syncInputValue($('d-exp-fps'), state.calc.movieFps);
+        syncInputValue($('d-dof-aperture'), state.calc.dofAp);
+        syncInputValue($('d-dof-crop'), state.calc.dofCrop);
+        syncInputValue($('d-fov-aspect'), state.calc.fovAspect);
+        syncInputValue($('d-fov-crop'), state.calc.fovCrop);
+        syncDExpModeOptions();
+      }
+      if (prev.meter) {
+        Object.assign(state.meter, prev.meter);
+        syncInputValue($('meter-purpose'), state.meter.purpose);
+        syncInputValue($('meter-iso'), state.meter.iso);
+        syncInputValue($('meter-shutter-mode'), state.meter.shutterMode);
+        syncInputValue($('meter-nd'), state.meter.ndStops);
+        syncInputValue($('meter-sub-m'), state.meter.subjectM);
+        syncInputValue($('meter-bg-m'), state.meter.bgM);
+        syncPickerTriggers();
+      }
       renderCurrentView();
       requestAnimationFrame(syncAllThumbs);
       hideToast();
@@ -993,7 +1024,10 @@
 
     var sticky = $('b-sticky');
     if (sticky) {
-      sticky.innerHTML = '<span>' + esc(res.achievable ? ('초점 ' + focusStr + ' · f/' + res.recommendedFNumber) : '불가 · f/22 초과') + '</span>' +
+      var stickyLabel = !res.valid
+        ? '거리 입력 오류 · 배경 > 인물'
+        : (res.achievable ? ('초점 ' + focusStr + ' · f/' + res.recommendedFNumber) : '불가 · f/22 초과');
+      sticky.innerHTML = '<span>' + esc(stickyLabel) + '</span>' +
         '<span class="sticky-sub">' + esc(s.focal + 'mm') + '</span>';
     }
 
@@ -1176,7 +1210,7 @@
         iso: targetIso,
         mode: 'photo_mech'
       }, GEAR);
-      if (solvedShutter && solvedShutter.warnings && solvedShutter.warnings.some(function (w) { return w.code === 'SHUTTER_OUT_OF_RANGE'; })) {
+      if (solvedShutter && solvedShutter.warnings && solvedShutter.warnings.some(function (w) { return w.code === 'SHUTTER_EXCEEDS_MECHANICAL'; })) {
         solvedShutter = Calc.solveExposure({
           solveFor: 'shutter',
           ev: measuredSceneEv,
@@ -1900,6 +1934,16 @@
     syncInputValue($('meter-nd'), state.meter.ndStops);
     syncInputValue($('meter-sub-m'), state.meter.subjectM);
     syncInputValue($('meter-bg-m'), state.meter.bgM);
+    syncInputValue($('d-exp-mode'), state.calc.expMode);
+    syncInputValue($('d-exp-solve'), state.calc.solveFor);
+    syncInputValue($('d-exp-aperture'), state.calc.ap);
+    syncInputValue($('d-exp-nd'), state.calc.ndStops);
+    syncInputValue($('d-exp-profile'), state.calc.movieProfile);
+    syncInputValue($('d-exp-fps'), state.calc.movieFps);
+    syncInputValue($('d-dof-aperture'), state.calc.dofAp);
+    syncInputValue($('d-dof-crop'), state.calc.dofCrop);
+    syncInputValue($('d-fov-aspect'), state.calc.fovAspect);
+    syncInputValue($('d-fov-crop'), state.calc.fovCrop);
 
     // All 16 offline cities for Sun drawer
     if ($('a-sun-city')) {
@@ -2610,7 +2654,7 @@
           if (ev > 0) {
             state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 2) / 2));
             if (parsed.exif.iso > 0) {
-              state.meter.iso = parsed.exif.iso;
+              state.meter.iso = Calc.snapToStep(parsed.exif.iso, Calc.getIsoStepsForMode('photo', GEAR), 'nearest');
               syncInputValue($('meter-iso'), state.meter.iso);
               syncPickerTriggers();
             }

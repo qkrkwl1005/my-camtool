@@ -2354,17 +2354,6 @@ html.is-outdoor .meter-act-btn {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .view, .answer-card.is-pulsing .ans-headline { animation: none; }
-  .seg-thumb, .nav-thumb, .opt-bar-fill, .app-toast, .sticky-answer, .chip, .icon-btn, .app-sheet, .sheet-backdrop,
-  .meter-reticle, .meter-act-btn, .meter-combo-btn, .primary-cta, .secondary-btn {
-    transition: none;
-  }
-  .chip:active, .meter-act-btn:active, .meter-combo-btn:active, .primary-cta:active, .secondary-btn:active {
-    transform: none;
-  }
-}
-
 .chip,
 .meter-act-btn,
 .meter-combo-btn,
@@ -2392,4 +2381,15 @@ html.is-outdoor .meter-act-btn {
 
 .meter-reticle.is-tapped .meter-reticle-ring {
   animation: reticleTapPulse 0.35s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view, .answer-card.is-pulsing .ans-headline, .meter-reticle.is-tapped .meter-reticle-ring { animation: none; }
+  .seg-thumb, .nav-thumb, .opt-bar-fill, .app-toast, .sticky-answer, .chip, .icon-btn, .app-sheet, .sheet-backdrop,
+  .meter-reticle, .meter-act-btn, .meter-combo-btn, .primary-cta, .secondary-btn {
+    transition: none;
+  }
+  .chip:active, .meter-act-btn:active, .meter-combo-btn:active, .primary-cta:active, .secondary-btn:active {
+    transform: none;
+  }
 }
