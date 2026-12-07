@@ -675,14 +675,18 @@
      View & Mode Switching
      ========================================================= */
   function setView(viewName) {
+    var prev = state.view;
     var next = VALID_VIEWS.indexOf(viewName) !== -1 ? viewName : 'setup';
-    if (state.view === 'tools' && next !== 'tools') {
+    if (prev === 'tools' && next !== 'tools') {
       stopCompass();
     }
-    if (state.view === 'meter' && next !== 'meter') {
+    if (prev === 'meter' && next !== 'meter') {
       stopMeterCamera();
     }
     state.view = next;
+    if (next !== prev) {
+      try { window.scrollTo(0, 0); } catch (e) {}
+    }
     if (next === 'meter' || next === 'tools') requestWakeLock();
     else releaseWakeLock();
     VALID_VIEWS.forEach(function (v) {
@@ -2377,12 +2381,13 @@
     for (var py = 0; py < rh; py++) {
       for (var px = 0; px < rw; px++) {
         var idx = (py * rw + px) * 4;
-        var mx = Math.max(rgba[idx], rgba[idx + 1], rgba[idx + 2]) * g;
-        if (mx >= 245 && ((px + py) % 4 < 2)) {
+        var mxNorm = Math.max(rgba[idx], rgba[idx + 1], rgba[idx + 2]) / 255;
+        var linEst = Math.pow(mxNorm, 2.2) * g;
+        if (linEst >= 0.94 && ((px + py) % 6 < 2)) {
           rgba[idx] = 244;
           rgba[idx + 1] = 63;
           rgba[idx + 2] = 94;
-          rgba[idx + 3] = 200;
+          rgba[idx + 3] = 145;
         } else {
           rgba[idx + 3] = 0;
         }
@@ -2708,6 +2713,13 @@
     var activeFilter = m.previewOn ? preview.cssFilter : 'none';
     if (videoEl) videoEl.style.filter = activeFilter;
     if (freezeEl) freezeEl.style.filter = activeFilter;
+
+    if (m.zebraOn && (m.locked || m.active === 'photo')) {
+      var zGain = m.previewOn ? Math.pow(2, ((m.targetZone - spot.exactZone) + m.evComp - opt.ettrShift) * 0.55) : 1.0;
+      renderMeterZebra(getMeterSourceDimensions(), zGain);
+    } else if (!m.zebraOn) {
+      renderMeterZebra(null, 1.0);
+    }
 
     var prevPill = $('meter-preview-pill');
     if (prevPill) {

@@ -3557,6 +3557,7 @@
       }
     }
 
+    var elecSteps = getShutterStepsForMode('photo_elec', g);
     var activeTargetZone = (typeof o.highlightTargetZone === 'number' && isFinite(o.highlightTargetZone))
       ? o.highlightTargetZone
       : targetZone;
@@ -3566,12 +3567,15 @@
       var zSec = (selectedCombo.fNumber * selectedCombo.fNumber) / (Math.pow(2, zoneEv - ndStops) * (iso / 100));
       var zInRange = zSec >= fastestSec - 1e-9 && zSec <= slowestSec + 1e-9;
       var zSnapped = zInRange ? snapShutter(zSec, modeSteps) : null;
+      var zElec = (!zSnapped && zSec >= elecSteps[0].sec - 1e-9 && zSec <= elecSteps[elecSteps.length - 1].sec + 1e-9)
+        ? snapShutter(zSec, elecSteps)
+        : null;
       return {
         zone: z,
         label: '존 ' + z,
         deltaFrom5: z - 5,
         isTarget: z === roundedTarget,
-        shutterLabel: zSnapped ? zSnapped.label.replace('초', '') : formatShutter(zSec).replace('초', ''),
+        shutterLabel: zSnapped ? zSnapped.label.replace('초', '') : (zElec ? zElec.label.replace('초', '') : '초과'),
         inRange: zInRange
       };
     });

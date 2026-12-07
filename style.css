@@ -1865,12 +1865,22 @@ html.is-outdoor .seg-thumb {
 .meter-stage {
   display: grid;
   gap: 12px;
+  padding-bottom: calc(var(--dock-h, 64px) + 72px + env(safe-area-inset-bottom));
+}
+
+.meter-vf-col {
+  position: sticky;
+  top: calc(var(--header-h, 52px) + 4px);
+  z-index: 15;
+  background: var(--bg, #080A0F);
+  padding-bottom: 4px;
 }
 
 .meter-vf-wrap {
   position: relative;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 10;
+  max-height: 36dvh;
   border-radius: 18px;
   overflow: hidden;
   background: #05070b;
