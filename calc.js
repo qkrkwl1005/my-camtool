@@ -2223,6 +2223,10 @@
       }
     }
 
+    var computedEv = (fNumber > 0 && shutterSec > 0 && iso > 0)
+      ? ev100(fNumber, shutterSec, iso, 0)
+      : null;
+
     return {
       found: true,
       make: ifd0[0x010F] || '',
@@ -2233,6 +2237,7 @@
       shutterSec: shutterSec,
       shutterLabel: shutterSec ? formatShutter(shutterSec) : null,
       iso: iso,
+      ev100: computedEv,
       exposureBias: exposureBias,
       focalMm: focalMm,
       focal35Mm: focal35Mm,
@@ -3670,11 +3675,20 @@
         sceneEv: ladder.targetEv100
       }, g);
       var vndDisp = formatTabCDisplay(vnd, g);
-      var vndTxt = (vnd && vnd.myVnd && vnd.myVnd.status === 'in_range')
-        ? ('VND ' + vnd.myVnd.dialStops.toFixed(1) + '스톱' + (vndDisp && vndDisp.vndVal ? ' (' + vndDisp.vndVal + ')' : ''))
-        : (vnd && vnd.myVnd && vnd.myVnd.status === 'exceeds'
-          ? ('VND 최대 초과 — f/' + (vnd.myVnd.stopDownApertureSnapped || '11') + ' 조이기')
-          : 'VND 조절');
+      var vndTxt = 'VND 조절';
+      if (vnd && vnd.myVnd) {
+        if (vnd.myVnd.status === 'in_range') {
+          vndTxt = 'VND ' + (vndDisp && vndDisp.vndVal ? vndDisp.vndVal : (vnd.myVnd.dialStops.toFixed(1) + '스톱'));
+        } else if (vnd.myVnd.status === 'exceeds') {
+          vndTxt = vnd.myVnd.stopDownApertureSnapped
+            ? ('VND 초과 — f/' + vnd.myVnd.stopDownApertureSnapped + ' 조이기')
+            : 'VND 초과 — ND 스택/S-Cinetone 권장';
+        } else if (vnd.myVnd.status === 'none') {
+          vndTxt = '필터 빼기';
+        } else if (vnd.myVnd.status === 'below_min') {
+          vndTxt = 'VND 최소 구간';
+        }
+      }
       videoInfo = {
         shutterLabel: '1/50',
         vndText: vndTxt

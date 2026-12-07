@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v16'") !== -1, 'sw.js bumps cache version to my-camtool-v16');
+assert(swJs.indexOf("'my-camtool-v17'") !== -1, 'sw.js bumps cache version to my-camtool-v17');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1509,6 +1509,32 @@ assert(
   // no stray singular syncPickerTrigger calls in app.js
   assert(appJs.indexOf('syncPickerTrigger(') === -1, 'app.js has zero undefined syncPickerTrigger() calls');
   assert(appJs.indexOf('requestWakeLock(') !== -1 && appJs.indexOf('saveAppState(') !== -1, 'app.js wires Wake Lock and localStorage state persistence');
+
+  // Round 3 fixes: EXIF ev100, video_slog3 indoor 'none', direct ISO quick chips, Infinity persistence, reticle motion
+  var optDarkVideo = Calc.optimizeColorZoneExposure({
+    formatId: 'video_slog3',
+    anchorEv: 5.0,
+    targetZone: 5,
+    iso: 800,
+    selectedFNumber: 2.8
+  }, gearJson);
+  assert(optDarkVideo.lookRecipe.indexOf('필터 빼기') !== -1, 'optimizeColorZoneExposure reports 필터 빼기 for dark video_slog3');
+
+  var optIndoorVideo = Calc.optimizeColorZoneExposure({
+    formatId: 'video_slog3',
+    anchorEv: 8.0,
+    targetZone: 5,
+    iso: 800,
+    selectedFNumber: 2.8
+  }, gearJson);
+  assert(optIndoorVideo.lookRecipe.indexOf('VND 최소 구간') !== -1, 'optimizeColorZoneExposure reports VND 최소 구간 for indoor EV8 video_slog3');
+  assert(
+    indexHtml.indexOf('id="meter-iso-quick"') !== -1 &&
+    indexHtml.indexOf('class="clean-drawer" id="meter-anchor-drawer"') !== -1 &&
+    styleCss.indexOf('reticleTapPulse') !== -1 &&
+    appJs.indexOf("sharpCopy.bg = 'inf'") !== -1,
+    'direct ISO chips, clean-drawer, reticle motion, and Infinity persistence wired'
+  );
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');

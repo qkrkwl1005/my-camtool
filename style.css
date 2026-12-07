@@ -2338,7 +2338,40 @@ html.is-outdoor .meter-act-btn {
 
 @media (prefers-reduced-motion: reduce) {
   .view, .answer-card.is-pulsing .ans-headline { animation: none; }
-  .seg-thumb, .nav-thumb, .opt-bar-fill, .app-toast, .sticky-answer, .chip, .icon-btn, .app-sheet, .sheet-backdrop {
+  .seg-thumb, .nav-thumb, .opt-bar-fill, .app-toast, .sticky-answer, .chip, .icon-btn, .app-sheet, .sheet-backdrop,
+  .meter-reticle, .meter-act-btn, .meter-combo-btn, .primary-cta, .secondary-btn {
     transition: none;
   }
+  .chip:active, .meter-act-btn:active, .meter-combo-btn:active, .primary-cta:active, .secondary-btn:active {
+    transform: none;
+  }
+}
+
+.chip,
+.meter-act-btn,
+.meter-combo-btn,
+.primary-cta,
+.secondary-btn {
+  transition: transform 0.14s var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)), background-color 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+}
+
+.chip:active,
+.meter-act-btn:active,
+.meter-combo-btn:active,
+.primary-cta:active,
+.secondary-btn:active {
+  transform: scale(0.97);
+}
+
+.meter-reticle {
+  transition: left 0.2s var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)), top 0.2s var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@keyframes reticleTapPulse {
+  0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.55); }
+  100% { box-shadow: 0 0 0 14px rgba(244, 63, 94, 0); }
+}
+
+.meter-reticle.is-tapped .meter-reticle-ring {
+  animation: reticleTapPulse 0.35s ease-out;
 }

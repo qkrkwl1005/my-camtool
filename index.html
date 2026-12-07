@@ -447,6 +447,19 @@
           </div>
 
           <div class="meter-chip-group">
+            <span class="meter-group-label">ISO 직접 선택</span>
+            <div class="chip-row" id="meter-iso-quick">
+              <button type="button" class="chip active" data-miso="100">100</button>
+              <button type="button" class="chip" data-miso="200">200</button>
+              <button type="button" class="chip" data-miso="400">400</button>
+              <button type="button" class="chip" data-miso="800">800</button>
+              <button type="button" class="chip" data-miso="1600">1600</button>
+              <button type="button" class="chip" data-miso="3200">3200</button>
+              <button type="button" class="chip" id="btn-meter-iso-more" data-picker-for="meter-iso" data-picker-title="전체 ISO (a7C II)" data-picker-layout="grid">전체</button>
+            </div>
+          </div>
+
+          <div class="meter-chip-group">
             <span class="meter-group-label">촬영 포맷</span>
             <div class="chip-row" id="meter-format-chips">
               <button type="button" class="chip active" data-mfmt="photo_raw">사진 RAW</button>
@@ -487,7 +500,7 @@
             <button type="button" class="meter-act-btn is-save" id="btn-meter-save">저장</button>
           </div>
 
-          <details class="fine-drawer" id="meter-anchor-drawer">
+          <details class="clean-drawer" id="meter-anchor-drawer">
             <summary>
               <span>기준 EV · a7C II 상세 설정</span>
               <span class="meter-anchor-summary" id="meter-anchor-summary">EV 15.0 · ISO 100</span>
@@ -520,6 +533,8 @@
                   </select>
                   <button type="button" class="picker-trigger" data-picker-for="meter-cal-f" data-picker-title="기준 조리개" data-picker-layout="grid"><span class="picker-val">f/2.8</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
                   <select id="meter-cal-ss" class="sr-select" aria-hidden="true" tabindex="-1">
+                    <option value="0.0666667">1/15</option>
+                    <option value="0.0333333">1/30</option>
                     <option value="0.02">1/50</option>
                     <option value="0.008">1/125</option>
                     <option value="0.004">1/250</option>

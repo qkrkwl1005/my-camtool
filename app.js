@@ -171,10 +171,12 @@
 
   function saveAppState() {
     try {
+      var sharpCopy = Object.assign({}, state.sharp);
+      if (!isFinite(sharpCopy.bg)) sharpCopy.bg = 'inf';
       localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({
         setupMode: state.setupMode,
         video: state.video,
-        sharp: state.sharp,
+        sharp: sharpCopy,
         backlight: state.backlight,
         sunCityId: state.sun.cityId,
         meter: {
@@ -206,9 +208,22 @@
       var saved = JSON.parse(raw);
       if (saved.setupMode && VALID_MODES.indexOf(saved.setupMode) !== -1) state.setupMode = saved.setupMode;
       if (saved.video) Object.assign(state.video, saved.video);
-      if (saved.sharp) Object.assign(state.sharp, saved.sharp);
+      if (saved.sharp) {
+        Object.assign(state.sharp, saved.sharp);
+        if (state.sharp.bg === 'inf' || state.sharp.bg === null) state.sharp.bg = Infinity;
+      }
       if (saved.backlight) Object.assign(state.backlight, saved.backlight);
-      if (saved.sunCityId) state.sun.cityId = saved.sunCityId;
+      if (saved.sunCityId) {
+        state.sun.cityId = saved.sunCityId;
+        for (var ci = 0; ci < Calc.TRAVEL_CITIES.length; ci++) {
+          if (Calc.TRAVEL_CITIES[ci].id === saved.sunCityId) {
+            state.sun.lat = Calc.TRAVEL_CITIES[ci].lat;
+            state.sun.lon = Calc.TRAVEL_CITIES[ci].lon;
+            state.sun.tzOffsetMin = Calc.TRAVEL_CITIES[ci].tzOffsetMin;
+            break;
+          }
+        }
+      }
       if (saved.meter) Object.assign(state.meter, saved.meter);
     } catch (e) {}
   }
@@ -883,9 +898,10 @@
 
     $('b-focal-val').textContent = s.focal + 'mm';
     $('b-sub-val').textContent = s.sub.toFixed(1) + 'm';
-    $('b-bg-val').textContent = isFinite(s.bg) ? (s.bg.toFixed(1) + 'm') : '무한대 ∞';
+    var bgOk = typeof s.bg === 'number' && isFinite(s.bg);
+    $('b-bg-val').textContent = bgOk ? (s.bg.toFixed(1) + 'm') : '무한대 ∞';
     syncInputValue($('b-subject-input'), s.sub);
-    syncInputValue($('b-bg-input'), isFinite(s.bg) ? s.bg : '');
+    syncInputValue($('b-bg-input'), bgOk ? s.bg : '');
     syncInputValue($('b-coc-input'), s.coc);
 
     document.querySelectorAll('#b-focal-chips .chip').forEach(function (b) {
@@ -1802,12 +1818,22 @@
       $('a-coach-manual-shutter').value = String(Calc.snapShutter(1 / 500, photoShutters).sec);
     }
     var photoIsos = Calc.getIsoStepsForMode('photo', GEAR);
+    var isoOptionsHtml = photoIsos.map(function (i) {
+      return '<option value="' + i + '">ISO ' + i + '</option>';
+    }).join('');
     if ($('a-coach-manual-iso')) {
-      $('a-coach-manual-iso').innerHTML = photoIsos.map(function (i) {
-        return '<option value="' + i + '">ISO ' + i + '</option>';
-      }).join('');
+      $('a-coach-manual-iso').innerHTML = isoOptionsHtml;
       $('a-coach-manual-iso').value = '100';
     }
+    if ($('meter-iso')) {
+      $('meter-iso').innerHTML = isoOptionsHtml;
+      $('meter-iso').value = String(state.meter.iso || 100);
+    }
+    syncInputValue($('meter-purpose'), state.meter.purpose);
+    syncInputValue($('meter-shutter-mode'), state.meter.shutterMode);
+    syncInputValue($('meter-nd'), state.meter.ndStops);
+    syncInputValue($('meter-sub-m'), state.meter.subjectM);
+    syncInputValue($('meter-bg-m'), state.meter.bgM);
 
     // All 16 offline cities for Sun drawer
     if ($('a-sun-city')) {
@@ -2318,35 +2344,51 @@
     return { viewX: vx, viewY: vy, srcX: sx, srcY: sy };
   }
 
-  function renderMeterZebra(rgba, rw, rh, gain) {
+  function renderMeterZebra(src, gain) {
     var zCanvas = $('meter-zebra-canvas');
     if (!zCanvas) return;
-    if (!state.meter.zebraOn) {
+    if (!state.meter.zebraOn || !src) {
       zCanvas.hidden = true;
       return;
     }
+    var wrap = $('meter-vf-wrap');
+    var rect = wrap ? wrap.getBoundingClientRect() : null;
+    var vw = (rect && rect.width > 0) ? Math.round(rect.width) : 320;
+    var vh = (rect && rect.height > 0) ? Math.round(rect.height) : 240;
+    var rw = 160;
+    var rh = Math.max(80, Math.round(rw * (vh / vw)));
     zCanvas.hidden = false;
     if (zCanvas.width !== rw || zCanvas.height !== rh) {
       zCanvas.width = rw;
       zCanvas.height = rh;
     }
-    var zCtx = zCanvas.getContext('2d');
-    var out = zCtx.createImageData(rw, rh);
-    var d = out.data;
+    var zCtx = zCanvas.getContext('2d', { willReadFrequently: true });
+    // Draw with object-fit: cover crop matching the displayed viewfinder
+    var scale = Math.max(rw / src.w, rh / src.h);
+    var dw = src.w * scale;
+    var dh = src.h * scale;
+    var dx = (rw - dw) / 2;
+    var dy = (rh - dh) / 2;
+    zCtx.clearRect(0, 0, rw, rh);
+    zCtx.drawImage(src.el, dx, dy, dw, dh);
+    var frame = zCtx.getImageData(0, 0, rw, rh);
+    var rgba = frame.data;
     var g = gain || 1.0;
     for (var py = 0; py < rh; py++) {
       for (var px = 0; px < rw; px++) {
         var idx = (py * rw + px) * 4;
         var mx = Math.max(rgba[idx], rgba[idx + 1], rgba[idx + 2]) * g;
         if (mx >= 245 && ((px + py) % 4 < 2)) {
-          d[idx] = 244;
-          d[idx + 1] = 63;
-          d[idx + 2] = 94;
-          d[idx + 3] = 190;
+          rgba[idx] = 244;
+          rgba[idx + 1] = 63;
+          rgba[idx + 2] = 94;
+          rgba[idx + 3] = 200;
+        } else {
+          rgba[idx + 3] = 0;
         }
       }
     }
-    zCtx.putImageData(out, 0, 0);
+    zCtx.putImageData(frame, 0, 0);
   }
 
   function sampleMeterNow() {
@@ -2378,7 +2420,7 @@
         modeLabel: patch.modeLabel || '스팟'
       };
       var gain = state.meter.previewOn ? Math.pow(2, ((state.meter.targetZone - zoneRes.exactZone) + state.meter.evComp) * 0.55) : 1.0;
-      renderMeterZebra(imgData.data, rw, rh, gain);
+      renderMeterZebra(src, gain);
       renderMeterReadout();
     } catch (e) {}
   }
@@ -2442,51 +2484,69 @@
   function loadMeterPhotoFile(file) {
     if (!file) return;
     stopMeterCamera();
+    var drawPhotoUrl = function (imgUrl, revokeAfter) {
+      var img = new Image();
+      img.onload = function () {
+        var freeze = $('meter-freeze-canvas');
+        var video = $('meter-video');
+        if (freeze) {
+          var maxSide = 1440;
+          var scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          freeze.width = Math.max(1, Math.round((img.naturalWidth || 800) * scale));
+          freeze.height = Math.max(1, Math.round((img.naturalHeight || 600) * scale));
+          var fctx = freeze.getContext('2d');
+          fctx.drawImage(img, 0, 0, freeze.width, freeze.height);
+          freeze.hidden = false;
+        }
+        if (video) video.hidden = true;
+        if (revokeAfter) URL.revokeObjectURL(imgUrl);
+        state.meter.active = 'photo';
+        state.meter.locked = true;
+        state.meter.normX = 0.5;
+        state.meter.normY = 0.5;
+        state.meter.sourceNorm = { srcX: 0.5, srcY: 0.5 };
+        state.meter.spotA = null;
+        renderMeterView();
+        sampleMeterNow();
+      };
+      img.onerror = function () {
+        if (revokeAfter) URL.revokeObjectURL(imgUrl);
+        showToast('이미지를 불러올 수 없습니다');
+      };
+      img.src = imgUrl;
+    };
+
     if (file.arrayBuffer && Calc.parsePhotoContainer) {
       file.arrayBuffer().then(function (buf) {
-        var parsed = Calc.parsePhotoContainer(new Uint8Array(buf));
-        if (parsed && parsed.exif && parsed.exif.found && parsed.exif.ev100 > 0) {
-          state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(parsed.exif.ev100 * 2) / 2));
-          if (parsed.exif.iso > 0) {
-            state.meter.iso = parsed.exif.iso;
-            syncInputValue($('meter-iso'), state.meter.iso);
-            syncPickerTriggers();
+        var bytes = new Uint8Array(buf);
+        var parsed = Calc.parsePhotoContainer(bytes);
+        if (parsed && parsed.exif && parsed.exif.found) {
+          var ev = parsed.exif.ev100;
+          if (!(ev > 0) && parsed.exif.fNumber > 0 && parsed.exif.shutterSec > 0 && parsed.exif.iso > 0) {
+            ev = Calc.ev100(parsed.exif.fNumber, parsed.exif.shutterSec, parsed.exif.iso, 0);
           }
-          showToast('EXIF 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 자동 보정됨');
-          renderMeterView();
+          if (ev > 0) {
+            state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 2) / 2));
+            if (parsed.exif.iso > 0) {
+              state.meter.iso = parsed.exif.iso;
+              syncInputValue($('meter-iso'), state.meter.iso);
+              syncPickerTriggers();
+            }
+            showToast('EXIF 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 자동 보정됨');
+          }
+          if (parsed.format === 'arw' && parsed.exif.embeddedJpeg) {
+            var jBlob = new Blob([bytes.subarray(parsed.exif.embeddedJpeg.offset, parsed.exif.embeddedJpeg.offset + parsed.exif.embeddedJpeg.length)], { type: 'image/jpeg' });
+            drawPhotoUrl(URL.createObjectURL(jBlob), true);
+            return;
+          }
         }
-      }).catch(function () {});
+        drawPhotoUrl(URL.createObjectURL(file), true);
+      }).catch(function () {
+        drawPhotoUrl(URL.createObjectURL(file), true);
+      });
+    } else {
+      drawPhotoUrl(URL.createObjectURL(file), true);
     }
-    var url = URL.createObjectURL(file);
-    var img = new Image();
-    img.onload = function () {
-      var freeze = $('meter-freeze-canvas');
-      var video = $('meter-video');
-      if (freeze) {
-        var maxSide = 1440;
-        var scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-        freeze.width = Math.max(1, Math.round((img.naturalWidth || 800) * scale));
-        freeze.height = Math.max(1, Math.round((img.naturalHeight || 600) * scale));
-        var fctx = freeze.getContext('2d');
-        fctx.drawImage(img, 0, 0, freeze.width, freeze.height);
-        freeze.hidden = false;
-      }
-      if (video) video.hidden = true;
-      URL.revokeObjectURL(url);
-      state.meter.active = 'photo';
-      state.meter.locked = true;
-      state.meter.normX = 0.5;
-      state.meter.normY = 0.5;
-      state.meter.sourceNorm = { srcX: 0.5, srcY: 0.5 };
-      state.meter.spotA = null;
-      renderMeterView();
-      sampleMeterNow();
-    };
-    img.onerror = function () {
-      URL.revokeObjectURL(url);
-      showToast('이미지를 불러올 수 없습니다');
-    };
-    img.src = url;
   }
 
   function renderMeterView() {
@@ -2530,6 +2590,15 @@
     if (zebraBtn) {
       zebraBtn.classList.toggle('is-on', !!state.meter.zebraOn);
       zebraBtn.setAttribute('aria-pressed', state.meter.zebraOn ? 'true' : 'false');
+    }
+    document.querySelectorAll('#meter-iso-quick .chip[data-miso]').forEach(function (c) {
+      c.classList.toggle('active', Number(c.getAttribute('data-miso')) === state.meter.iso);
+    });
+    var moreIsoBtn = $('btn-meter-iso-more');
+    if (moreIsoBtn) {
+      var isQuickIso = [100, 200, 400, 800, 1600, 3200].indexOf(state.meter.iso) !== -1;
+      moreIsoBtn.classList.toggle('active', !isQuickIso);
+      moreIsoBtn.textContent = isQuickIso ? '전체' : ('ISO ' + state.meter.iso);
     }
     var coachCalBtn = $('btn-meter-cal-coach');
     if (coachCalBtn) {
@@ -2676,7 +2745,7 @@
       if (sel.needsElectronic && !opt.videoInfo) extra.push('전자셔터(1/8000) 전환 권장');
       if (sel.needsNd && !opt.videoInfo) extra.push('H&Y VND 감광 필요');
       if (sel.diffractionWarn) extra.push('f/' + opt.ladder.diffractionLimit + ' 초과 회절 주의');
-      if (sel.handheldCaution && !opt.videoInfo) extra.push(guide.scene.preferredFocalMm + 'mm 손떨림 주의');
+      if (sel.handheldCaution && !opt.videoInfo) extra.push((m.focalMm || guide.scene.preferredFocalMm) + 'mm 손떨림 주의');
       advEl.textContent = (m.sceneId !== 'standard' ? guide.scene.tip + ' ' : opt.advice) + ' [' + extra.join(' / ') + ']';
     }
 
@@ -2708,6 +2777,12 @@
           var vCheck = Calc.solveVideoNd({ fps: 24, fNumber: c.fNumber, profile: 'slog3', baseIso: m.iso, sceneEv: opt.ladder.targetEv100 }, GEAR);
           if (vCheck && vCheck.myVnd && vCheck.myVnd.status === 'in_range') {
             sText = '1/50·ND' + vCheck.myVnd.dialStops.toFixed(1);
+            outCls = '';
+          } else if (vCheck && vCheck.myVnd && vCheck.myVnd.status === 'none') {
+            sText = '1/50·필터빼';
+            outCls = '';
+          } else if (vCheck && vCheck.myVnd && vCheck.myVnd.status === 'below_min') {
+            sText = '1/50·최소ND';
             outCls = '';
           } else {
             sText = '1/50·초과';
@@ -2963,6 +3038,12 @@
         state.meter.normX = mapped.viewX;
         state.meter.normY = mapped.viewY;
         state.meter.sourceNorm = { srcX: mapped.srcX, srcY: mapped.srcY };
+        var ret = $('meter-reticle');
+        if (ret) {
+          ret.classList.remove('is-tapped');
+          void ret.offsetWidth;
+          ret.classList.add('is-tapped');
+        }
         sampleMeterNow();
       });
     }
@@ -2983,6 +3064,18 @@
           syncInputValue($('meter-iso'), state.meter.iso);
           syncPickerTriggers();
         }
+        renderMeterView();
+      });
+    }
+
+    var isoQuick = $('meter-iso-quick');
+    if (isoQuick) {
+      isoQuick.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip[data-miso]');
+        if (!b) return;
+        state.meter.iso = Number(b.getAttribute('data-miso'));
+        syncInputValue($('meter-iso'), state.meter.iso);
+        syncPickerTriggers();
         renderMeterView();
       });
     }
@@ -3046,7 +3139,8 @@
     if (calCoach) {
       calCoach.addEventListener('click', function () {
         if (!state.coach.loaded || !state.coach.pixels) return;
-        var ev = (state.coach.exif && state.coach.exif.ev100 > 0) ? state.coach.exif.ev100 : null;
+        var ex = state.coach.exif;
+        var ev = (ex && ex.ev100 > 0) ? ex.ev100 : (ex && ex.fNumber > 0 && ex.shutterSec > 0 && ex.iso > 0 ? Calc.ev100(ex.fNumber, ex.shutterSec, ex.iso, 0) : null);
         if (ev) {
           state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 10) / 10));
           showToast('사진 코치 EV ' + state.meter.anchorEv.toFixed(1) + ' 가져옴');
