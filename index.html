@@ -486,9 +486,17 @@
             <div class="chip-row" id="meter-filter-chips">
               <button type="button" class="chip active" data-mnd="0">없음</button>
               <button type="button" class="chip" data-mnd="1.25">CPL만</button>
-              <button type="button" class="chip" data-mnd="2.8">VND 약</button>
-              <button type="button" class="chip" data-mnd="4.5">VND 중</button>
-              <button type="button" class="chip" data-mnd="6.25">VND 강</button>
+            </div>
+            <span class="meter-group-label">VND 다이얼 눈금 (CPL 포함해서 계산)</span>
+            <div class="chip-row" id="meter-vnd-chips">
+              <button type="button" class="chip" data-vnd="1.5">1.5</button>
+              <button type="button" class="chip" data-vnd="2">2</button>
+              <button type="button" class="chip" data-vnd="2.5">2.5</button>
+              <button type="button" class="chip" data-vnd="3">3</button>
+              <button type="button" class="chip" data-vnd="3.5">3.5</button>
+              <button type="button" class="chip" data-vnd="4">4</button>
+              <button type="button" class="chip" data-vnd="4.5">4.5</button>
+              <button type="button" class="chip" data-vnd="5">5</button>
             </div>
           </div>
 
@@ -676,9 +684,6 @@
                 <select id="meter-nd" class="sr-select" aria-hidden="true" tabindex="-1">
                   <option value="0" selected>없음 (0스톱)</option>
                   <option value="1.25">CPL만 (약 1.25스톱, 확인 필요)</option>
-                  <option value="2.8">VND 최소 (약 2.8스톱)</option>
-                  <option value="4.5">VND 중간 (약 4.5스톱)</option>
-                  <option value="6.25">VND 최대 (약 6.25스톱)</option>
                 </select>
                 <button type="button" class="picker-trigger" data-picker-for="meter-nd" data-picker-title="H&amp;Y 필터" data-picker-layout="list"><span class="picker-val">없음 (0스톱)</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
               </div>

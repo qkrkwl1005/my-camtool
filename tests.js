@@ -1745,6 +1745,15 @@ assert(
   assert(appJs.indexOf('ev += ndAtShot') !== -1 && appJs.indexOf('PHOTO_UNDER_LIMIT_STOPS = -4') !== -1 && appJs.indexOf("'측정 불가 · 사진이 약 '") !== -1, 'photo: filter stops in EXIF anchor, too-dark photo rejected');
 })();
 
+// 36. v29 — VND dial marks 1.5–5 (H&Y NOVA), total = dial + CPL
+(function () {
+  [1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].forEach(function (d) {
+    assert(indexHtml.indexOf('data-vnd="' + d + '"') !== -1, 'VND dial chip ' + d + ' present');
+  });
+  assert(appJs.indexOf('return Math.round((dial + state.cplStops) * 100) / 100;') !== -1, 'VND total = dial + CPL');
+  assert(gearJson.filter.vnd_stops_approx[0] === 1.5 && gearJson.filter.vnd_stops_approx[1] === 5, 'gear: VND 1.5–5 stops');
+})();
+
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
 if (failed > 0) {
   process.exit(1);

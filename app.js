@@ -3077,6 +3077,50 @@
     });
   }
 
+  // H&Y NOVA VND3-32 + CPL: the dial is marked 1.5–5 (stops of the VND); the built-in CPL adds its own loss.
+  var VND_DIAL_MARKS = [1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+  function vndTotalStops(dial) {
+    return Math.round((dial + state.cplStops) * 100) / 100;
+  }
+  function currentVndDial() {
+    var nd = Number(state.meter.ndStops) || 0;
+    var best = null;
+    VND_DIAL_MARKS.forEach(function (d) {
+      if (Math.abs(nd - vndTotalStops(d)) < 0.06) best = d;
+    });
+    if (best !== null) state.meter.ndStops = vndTotalStops(best);
+    // Old saved "VND 약/중/강" values (2.8 / 4.5 / 6.25) map to the nearest dial mark.
+    if (best === null && nd > state.cplStops + 1.2) {
+      var dial = Math.max(1.5, Math.min(5, Math.round((nd - state.cplStops) * 2) / 2));
+      best = dial;
+      state.meter.ndStops = vndTotalStops(dial);
+    }
+    return best;
+  }
+  var lastNdOptionsKey = '';
+  function populateMeterNdOptions() {
+    var sel = $('meter-nd');
+    if (!sel) return;
+    var key = String(state.cplStops);
+    if (key === lastNdOptionsKey) {
+      if (sel.value !== String(state.meter.ndStops)) {
+        sel.value = String(state.meter.ndStops);
+        syncPickerTriggers();
+      }
+      return;
+    }
+    lastNdOptionsKey = key;
+    var html = '<option value="0">없음 (0스톱)</option>' +
+      '<option value="' + state.cplStops + '">CPL만 (약 ' + state.cplStops + '스톱, 확인 필요)</option>';
+    VND_DIAL_MARKS.forEach(function (d) {
+      var t = vndTotalStops(d);
+      html += '<option value="' + t + '">VND 다이얼 ' + d + ' + CPL (약 ' + t + '스톱)</option>';
+    });
+    sel.innerHTML = html;
+    sel.value = String(state.meter.ndStops);
+    syncPickerTriggers();
+  }
+
   // Metering range of the a7C II is EV -3 to 20; keep the anchor inside a usable span.
   function clampAnchorEv(ev) {
     return Math.max(-2, Math.min(18, ev));
@@ -3247,11 +3291,16 @@
       }
     }
 
+    var dialNow = currentVndDial();
     document.querySelectorAll('#meter-filter-chips .chip').forEach(function (c) {
       var v = Number(c.getAttribute('data-mnd'));
-      var matchCpl = v > 1.0 && v < 1.5 && state.meter.ndStops > 0.8 && state.meter.ndStops < 1.8;
-      c.classList.toggle('active', matchCpl || Math.abs(v - state.meter.ndStops) < 0.1);
+      var isCpl = v > 1.0 && v < 1.5;
+      c.classList.toggle('active', dialNow === null && (isCpl ? Math.abs(state.meter.ndStops - state.cplStops) < 0.06 : Math.abs(v - state.meter.ndStops) < 0.06));
     });
+    document.querySelectorAll('#meter-vnd-chips .chip').forEach(function (c) {
+      c.classList.toggle('active', dialNow !== null && Math.abs(Number(c.getAttribute('data-vnd')) - dialNow) < 0.01);
+    });
+    populateMeterNdOptions();
     var cplValEl = $('meter-cpl-val');
     if (cplValEl) cplValEl.textContent = state.cplStops.toFixed(2);
     document.querySelectorAll('#meter-env-presets .chip').forEach(function (c) {
@@ -3894,6 +3943,20 @@
       });
     }
 
+    var vndChips = $('meter-vnd-chips');
+    if (vndChips) {
+      vndChips.addEventListener('click', function (e) {
+        var b = e.target.closest('.chip[data-vnd]');
+        if (!b) return;
+        state.meter.ndStops = vndTotalStops(Number(b.getAttribute('data-vnd')));
+        populateMeterNdOptions();
+        syncInputValue($('meter-nd'), state.meter.ndStops);
+        syncPickerTriggers();
+        saveAppState();
+        renderMeterView();
+      });
+    }
+
     var filterChips = $('meter-filter-chips');
     if (filterChips) {
       filterChips.addEventListener('click', function (e) {
@@ -3910,14 +3973,20 @@
     var cplMinus = $('btn-cpl-minus');
     var cplPlus = $('btn-cpl-plus');
     if (cplMinus) cplMinus.addEventListener('click', function () {
+      var dialM = currentVndDial();
+      var wasCplM = Math.abs(state.meter.ndStops - state.cplStops) < 0.06;
       state.cplStops = Math.max(0.8, Math.round((state.cplStops - 0.05) * 100) / 100);
-      if (state.meter.ndStops > 0.8 && state.meter.ndStops < 1.8) state.meter.ndStops = state.cplStops;
+      if (dialM !== null) state.meter.ndStops = vndTotalStops(dialM);
+      else if (wasCplM) state.meter.ndStops = state.cplStops;
       renderMeterView();
       saveAppState();
     });
     if (cplPlus) cplPlus.addEventListener('click', function () {
+      var dialP = currentVndDial();
+      var wasCplP = Math.abs(state.meter.ndStops - state.cplStops) < 0.06;
       state.cplStops = Math.min(2.0, Math.round((state.cplStops + 0.05) * 100) / 100);
-      if (state.meter.ndStops > 0.8 && state.meter.ndStops < 1.8) state.meter.ndStops = state.cplStops;
+      if (dialP !== null) state.meter.ndStops = vndTotalStops(dialP);
+      else if (wasCplP) state.meter.ndStops = state.cplStops;
       renderMeterView();
       saveAppState();
     });
