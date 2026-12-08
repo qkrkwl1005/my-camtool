@@ -490,7 +490,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v31'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
+assert(swJs.indexOf("'my-camtool-v32'") !== -1, 'sw.js bumps cache version to my-camtool-v32');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearCpl125);
@@ -1791,6 +1791,31 @@ assert(
   assert(Math.abs(phone[118] * 255 - 144) < 2, 'phone LUT: 18% grey → FL metered average');
   assertClose(Calc.ev100Apex(4, 6, 100, 0), 4 - 8 / 3, 1e-9, 'APEX: EXIF 6s is 2⅔ stops (6.35s)');
   assert(appJs.indexOf("Calc.buildCameraLookLut(rounded, 129, source)") !== -1 && appJs.indexOf('state.meter.photoSony = /sony/i.test') !== -1, 'app: sim uses FL curve, Sony JPEG vs phone source');
+})();
+
+// 39. v32 — sharpest settings + exposure tips card
+(function () {
+  var i = indexHtml.indexOf('id="tool-sharp-tips-drawer"');
+  var card = i === -1 ? '' : indexHtml.slice(i, indexHtml.indexOf('</details>', i));
+  assert(card.indexOf('ISO 100') !== -1 && card.indexOf('f/4~f/5.6') !== -1 && card.indexOf('f/11부터') !== -1, 'tips: sharpest ISO and apertures for a7C II + 35-100');
+  assert(Calc.diffractionLimitFNumber(gearJson) === 11, 'tips: f/11 diffraction note matches the app limit');
+  assert(card.indexOf('제브라 100+') !== -1 && card.indexOf('목표 존 7') !== -1 && card.indexOf('DRO') !== -1 && card.indexOf('S-Log3') !== -1 && card.indexOf('1/(2×초점거리)') !== -1 && card.indexOf('조리개를 f/2.8~f/4로 열기') !== -1, 'tips: exposure, sky, DRO, S-Log3, handheld 2× rule, low-light video order');
+})();
+
+// Tips card: video aperture-vs-ISO, depth-of-field table, light-distance (inverse square)
+(function () {
+  var i = indexHtml.indexOf('id="tool-sharp-tips-drawer"');
+  var card = i === -1 ? '' : indexHtml.slice(i, indexHtml.indexOf('</details>', i));
+  assert(card.indexOf('f/8~11') !== -1 && card.indexOf('3스톱(8배)') !== -1, 'tips: f/8~11 meaning and 3-stop cost vs f/2.8 in video');
+  assert(card.indexOf('심도(초점 맞는 앞뒤 범위)') !== -1 && card.indexOf('50mm · 1.5m') !== -1, 'tips: depth-of-field table');
+  assert(card.indexOf('역제곱') !== -1 && card.indexOf('노출은 그대로') !== -1, 'tips: camera distance vs light distance');
+  // DOF numbers in the card match a thin-lens calc (CoC 0.03 mm): 50 mm, 1.5 m, f/2.8 ≈ 0.15 m
+  var f = 50, N = 2.8, c = 0.03, S = 1500, H = f * f / (N * c) + f;
+  var dof = (S * (H - f) / (H - S) - S * (H - f) / (H + S - 2 * f)) / 1000;
+  assert(Math.abs(dof - 0.15) < 0.01, 'tips: 50mm f/2.8 at 1.5 m DOF ≈ 15 cm');
+  assert(card.indexOf('다이나믹 레인지') !== -1 && card.indexOf('14~15스톱') !== -1, 'tips: dynamic range explained');
+  var d = function (fl, n, m) { return Calc.depthOfField(fl, n, m).totalM; };
+  assert(Math.abs(d(35, 8, 3) - 5.3) < 0.1 && Math.abs(d(100, 8, 3) - 0.42) < 0.01 && Math.abs(d(35, 2.8, 1.5) - 0.30) < 0.02, 'tips: DOF table matches Calc.depthOfField');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');

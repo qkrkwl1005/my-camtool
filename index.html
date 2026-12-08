@@ -1134,6 +1134,56 @@
         </div>
       </details>
 
+      <!-- v32 Tool: sharpest settings + exposure tips (a7C II + Tamron 35-100) -->
+      <details class="clean-drawer tool-accordion" id="tool-sharp-tips-drawer">
+        <summary>
+          <span>가장 선명하게 · 노출 팁 (내 장비 기준)</span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="drawer-body">
+          <div class="details-copy" id="sharp-tips">
+            <p><strong>1. 가장 선명한 기본값</strong><br>
+            • <strong>ISO 100</strong>: 가장 깨끗하고 담을 수 있는 밝기 폭(다이나믹 레인지)이 가장 넓어요. ISO 50(확장)은 하이라이트 여유가 줄어 비추천. 셔터가 너무 느려 흔들릴 바엔 ISO를 올리는 게 낫습니다 (흔들림 &gt; 노이즈).<br>
+            • <strong>조리개</strong>: 35mm는 f/2.8부터 화면 전체가 선명하고 <strong>f/4~f/5.6</strong>이 최고. 70~100mm는 개방에서 가장자리가 살짝 무르니 <strong>f/4~f/5.6</strong>, 구석까지는 <strong>f/8</strong>.<br>
+            • <strong>풍경 앞~뒤 전부 선명</strong>: <code>f/8</code> + 초점은 장면 앞쪽에서 1/3 거리 지점.<br>
+            • <strong>f/11부터</strong>는 회절로 전체가 조금씩 무뎌져요. f/16·22는 빛 갈라짐(별빛)이나 장노출이 필요할 때만.<br>
+            • <strong>셔터</strong>: 손으로는 1/초점거리 이상(100mm면 1/100초+), 확대해도 선명하려면 1/(2×초점거리)(35mm 1/80, 100mm 1/200 — 렌즈에 손떨림 보정이 없어요). 걷는 사람·아이는 1/250초+. 삼각대에서는 손떨림 보정 끄고 2초 타이머.<br>
+            • <strong>영상(24p · 1/50 고정)이 어두울 때</strong>: ① 실내면 필터부터 빼기(최소 1.5스톱 손해) → ② 조리개를 f/2.8~f/4로 열기(4K에선 f/2.8도 충분히 선명) → ③ 그다음 ISO. ISO 3200~4000은 충분히 쓸 만하고 6400부터 암부 노이즈가 보여요. 셔터를 1/25로 내리면 움직임이 끊겨요.</p>
+            <p><strong>2. 노출 0이 항상 정답은 아니에요 (사진 · FL 같은 룩 영상)</strong><br>
+            0은 카메라가 화면 전체 평균을 회색(존 5)으로 만든 값이에요.<br>
+            • 빛이 고른 장면(흐린 날·그늘·실내): <code>0</code><br>
+            • 하늘이 크게 들어간 풍경: <code>−0.3 ~ −0.7</code><br>
+            • 역광·노을·창가: <code>−0.7 ~ −1.3</code> + DRO Lv1~2 또는 RAW로 그림자 살리기<br>
+            • 눈·모래·흰 벽처럼 화면 대부분이 밝음: <code>+0.7 ~ +1.3</code><br>
+            • 야경·검은 배경처럼 대부분 어두움: <code>−0.7 ~ −1.3</code><br>
+            가장 확실한 기준: <strong>제브라 100+</strong>를 켜고 하늘의 중요한 부분에 줄무늬가 안 뜨는 데까지 최대한 밝게. 앱에서는 하늘을 스팟으로 찍고 <strong>목표 존 7</strong>.</p>
+            <p><strong>3. 하늘도 안 날리고 풍경도 살리기</strong><br>
+            ① 노출은 하늘 기준(존 7 이하) → ② CPL을 돌려 하늘을 누르기(해와 90° 방향에서 효과 최대, 필터를 끼우면 앱 VND 다이얼 1.5 선택) → ③ FL 하이라이트 <code>−1 ~ −2</code> → ④ <strong>RAW+JPEG</strong>로 찍고 그림자는 나중에 올리기 → ⑤ 그래도 차이가 크면 삼각대 + 브라케팅 <code>−2 / 0 / +2</code> 합성.</p>
+            <p><strong>4. DRO (D-레인지 최적화)</strong><br>
+            평소엔 <strong>끔</strong>: 앱 미리보기(실측 FL 커브)와 실제 JPEG이 맞고, RAW에는 원래 영향이 없어요. JPEG을 보정 없이 바로 쓸 역광 장면에서만 <strong>Lv1~2</strong>(AUTO보다 결과가 일정). DRO는 그림자만 밝혀 주고, 이미 날아간 하늘은 못 살려요.</p>
+            <p><strong>5. S-Log3 영상은 기준이 달라요</strong><br>
+            S-Log3는 어두운 쪽 정보가 적어서 <code>+1.3 ~ +2</code> 밝게 찍고 편집에서 내려요(ETTR). 단, 하늘이 밝은 컷은 <strong>제브라 94+</strong>가 하늘에 안 뜨는 데까지만(보통 <code>−0.7 ~ +0.7</code>).</p>
+            <p><strong>6. "풀프레임은 f/8~11이 가장 깨끗" — 영상에선?</strong><br>
+            이 말은 <strong>앞~뒤 전부 초점 + 구석까지 선명</strong>(주로 풍경 사진)이라는 뜻이고, 노이즈(깨끗함)는 ISO가 정해요. 4K 영상은 약 8MP라 회절이 훨씬 늦게(대략 <code>f/16</code> 이후) 보여서 f/8~11도 선명도는 문제없어요. 문제는 빛: f/8은 f/2.8보다 <strong>3스톱(8배)</strong> 어두워서 1/50 고정이면 ISO가 8배(예: 400 → 3200)가 돼요.<br>
+            • 밝은 낮(빛 남음): <code>f/5.6~f/8</code> + 남는 빛은 VND<br>
+            • 실내·저녁(빛 부족): <code>f/2.8~f/4</code>로 열고 ISO는 낮게<br>
+            • 앞뒤 다 선명해야 하는 장면(풍경·단체): 빛이 모자라도 <code>f/5.6~f/8</code> 유지, ISO는 감수</p>
+            <p><strong>7. 심도(초점 맞는 앞뒤 범위) 한눈에</strong><br>
+            • 35mm · 1.5m: f/2.8 <code>30cm</code> · f/4 <code>44cm</code> · f/5.6 <code>63cm</code> · f/8 <code>94cm</code><br>
+            • 35mm · 3m: f/2.8 <code>1.3m</code> · f/4 <code>1.9m</code> · f/5.6 <code>2.9m</code> · f/8 <code>5.3m</code><br>
+            • 50mm · 1.5m (인터뷰 상반신): f/2.8 <code>15cm</code> · f/4 <code>21cm</code> · f/5.6 <code>30cm</code> · f/8 <code>43cm</code><br>
+            • 100mm · 3m: f/2.8 <code>15cm</code> · f/4 <code>21cm</code> · f/5.6 <code>29cm</code> · f/8 <code>42cm</code><br>
+            → 한 명 앉은 인터뷰는 <code>f/2.8~f/4</code>(Eye AF), 앞뒤로 움직이면 <code>f/4~f/5.6</code>, 두 사람이 앞뒤로 서거나 단체는 <code>f/5.6~f/8</code>. 빛도 모자라고 심도도 필요하면 35mm로 빼고 한 걸음 물러나세요 — 같은 f값에서 심도가 확 깊어져요.</p>
+            <p><strong>8. 거리가 바뀌면 노출도 바뀌나요?</strong><br>
+            • <strong>나(카메라)와 피사체 거리</strong>: 노출은 그대로예요. 2m에서 찍든 10m에서 찍든 얼굴 밝기는 같아요.<br>
+            • <strong>빛(창문·조명·플래시)과 피사체 거리</strong>: 크게 바뀌어요(역제곱 법칙). 거리가 2배면 빛은 1/4 = <code>−2스톱</code>. 창가 1m에서 2m로 물러난 인물은 노출을 2스톱 다시 올려야 해요. 해는 너무 멀어 상관없어요.<br>
+            • 멀어질 때 카메라 값이 달라 보이는 건 화면에 하늘·배경이 섞여 측광이 바뀌기 때문이에요. 앱 스팟 측광으로 얼굴을 직접 찍으면 거리와 상관없이 같은 값이 나와요.</p>
+            <p><strong>9. 다이나믹 레인지 = 한 장에 담을 수 있는 밝기 폭</strong><br>
+            설정이 아니라 센서가 가진 폭이에요. a7C II RAW 약 14~15스톱, FL JPEG는 실측 약 9스톱(회색 기준 −5.9 ~ +3.4스톱). 그 밖은 검정·흰색으로 잘려요. 노출은 이 폭을 장면의 어느 구간에 놓을지 고르는 일이고, ISO를 올릴수록 폭이 줄어요.</p>
+          </div>
+        </div>
+      </details>
+
       <!-- Collapsible Power Tool 1.5: Beginner Color, LUT & +2 EV Guide -->
       <details class="clean-drawer tool-accordion" id="tool-color-guide-drawer">
         <summary>
