@@ -2525,6 +2525,10 @@ html.is-outdoor .meter-act-btn {
 .meter-anchor-warn { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 159, 67, 0.14); border: 0.5px solid rgba(255, 159, 67, 0.5); color: #ffcf9e; font-size: 12.5px; line-height: 1.4; }
 .meter-anchor-warn[hidden] { display: none; }
 .meter-anchor-warn span { flex: 1; }
+.meter-ref-filter { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-size: 12.5px; }
+.meter-ref-filter[hidden] { display: none; }
+.meter-ref-filter span { flex: 1; opacity: 0.85; }
+.meter-ref-filter .picker-trigger { flex: 0 1 60%; min-height: 36px; }
 .meter-anchor-warn .chip { flex: 0 0 auto; min-height: 36px; font-size: 12px; padding: 0 10px; }
 
 /* v28: camera exposure simulation */
