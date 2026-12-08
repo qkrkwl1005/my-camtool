@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v27'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
+assert(swJs.indexOf("'my-camtool-v28'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1684,6 +1684,16 @@ assert(
   assert(gearJson.camera.ibis_stops.value === 7 && gearJson.lens.ois === false, 'gear: 7-stop IBIS, lens has no OIS');
   assert(gearJson.camera.memory_slots.body === 3 && gearJson.camera.memory_slots.card === 4, 'gear: memory 1/2/3 + M1–M4');
   assert(Calc.getIsoStepsForMode('movie', gearJson)[0] === 100, 'movie ISO picker starts at 100');
+})();
+
+// 32. v28 — uncalibrated anchor warning, dark indoor EV chips, wider anchor range
+(function () {
+  assert(indexHtml.indexOf('id="meter-anchor-warn"') !== -1 && indexHtml.indexOf('data-mev="2"') !== -1 && indexHtml.indexOf('data-mev="4"') !== -1, 'meter: uncalibrated warning and dark indoor EV chips present');
+  assert(appJs.indexOf("anchorSource = 'camera'") !== -1 && appJs.indexOf("anchorSource = 'exif'") !== -1 && appJs.indexOf('function clampAnchorEv') !== -1, 'meter: anchor source tracked and range widened');
+  // User's real case: f/8, 2s, ISO 800 → EV100 = 2; meter must accept it (old clamp was 3)
+  assertClose(Calc.ev100(8, 2, 800, 0), 2, 1e-9, 'calibration: f/8 2s ISO800 = EV 2');
+  var ladder = Calc.computeZoneExposureLadder({ anchorEv: 2, targetZone: 5, iso: 800, selectedFNumber: 8 }, gearJson);
+  assert(ladder.selectedCombo.snappedShutter && Math.abs(ladder.selectedCombo.snappedShutter.sec - 2) < 0.01, 'calibrated EV 2 at f/8 ISO 800 gives 2" like the camera');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');

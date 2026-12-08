@@ -64,6 +64,7 @@
         formatId: 'photo_raw',
         targetZone: 5.0,
         anchorEv: 15.0,
+        anchorSource: 'preset',
         iso: 100,
         shutterMode: 'photo_mech',
         ndStops: 0,
@@ -215,7 +216,8 @@
           shutterMode: state.meter.shutterMode,
           ndStops: state.meter.ndStops,
           purpose: state.meter.purpose,
-          tripod: !!state.meter.tripod
+          tripod: !!state.meter.tripod,
+          anchorSource: state.meter.anchorSource || 'preset'
         }
       }));
     } catch (e) {}
@@ -798,6 +800,7 @@
       state.meter.formatId = def.meter.formatId;
       state.meter.targetZone = def.meter.targetZone;
       state.meter.anchorEv = def.meter.anchorEv;
+      state.meter.anchorSource = 'preset';
       state.meter.iso = def.meter.iso;
       state.meter.shutterMode = def.meter.shutterMode;
       state.meter.ndStops = def.meter.ndStops;
@@ -2202,6 +2205,21 @@
      Init Dynamic Controls & Event Wiring
      ========================================================= */
   function populateDynamicSelects() {
+    // Camera-calibration pickers: every aperture / shutter the a7C II can actually show
+    var calF = $('meter-cal-f');
+    if (calF) {
+      calF.innerHTML = Calc.APERTURE_STOPS_THIRD.filter(function (v) {
+        return v >= GEAR.lens.aperture.max && v <= GEAR.lens.aperture.min;
+      }).map(function (v) {
+        return '<option value="' + v + '"' + (v === 8 ? ' selected' : '') + '>f/' + v + '</option>';
+      }).join('');
+    }
+    var calSs = $('meter-cal-ss');
+    if (calSs) {
+      calSs.innerHTML = Calc.getShutterStepsForMode('photo_elec', GEAR).slice().reverse().map(function (st) {
+        return '<option value="' + st.sec + '"' + (Math.abs(st.sec - 1 / 60) < 1e-6 ? ' selected' : '') + '>' + st.label + '</option>';
+      }).join('');
+    }
     // Dynamic aperture chips for Tab C (reads GEAR.lens)
     var apChips = $('c-aperture-chips');
     var quickAps = [GEAR.lens.aperture.max, 4, 5.6, 8, 11].filter(function (v) {
@@ -2678,6 +2696,7 @@
         if (!lastSunWeather) return;
         state.meter.weatherId = lastSunWeather.weatherId;
         state.meter.anchorEv = lastSunWeather.ev;
+        state.meter.anchorSource = 'preset';
         setView('meter');
         showToast('측정된 날씨(' + lastSunWeather.label + ')를 존 측광에 적용했습니다');
       });
@@ -2994,6 +3013,11 @@
     });
   }
 
+  // Metering range of the a7C II is EV -3 to 20; keep the anchor inside a usable span.
+  function clampAnchorEv(ev) {
+    return Math.max(-2, Math.min(18, ev));
+  }
+
   function openMeterAnchorDrawer() {
     setTimeout(function () {
       var d = $('meter-anchor-drawer');
@@ -3054,7 +3078,8 @@
             ev = Calc.ev100(parsed.exif.fNumber, parsed.exif.shutterSec, parsed.exif.iso, 0);
           }
           if (ev > 0) {
-            state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 2) / 2));
+            state.meter.anchorEv = clampAnchorEv(Math.round(ev * 2) / 2);
+            state.meter.anchorSource = 'exif';
             if (parsed.exif.iso > 0) {
               state.meter.iso = Calc.snapToStep(parsed.exif.iso, Calc.getIsoStepsForMode('photo', GEAR), 'nearest');
               syncInputValue($('meter-iso'), state.meter.iso);
@@ -3296,6 +3321,15 @@
         headEl.textContent = '존 ' + spot.exactZone.toFixed(1) + ' · ' + sel.fLabel + ' · ' + opt.videoInfo.shutterLabel + ' (24p) · ISO ' + opt.ladder.iso;
       } else {
         headEl.textContent = '존 ' + spot.exactZone.toFixed(1) + ' · ' + sel.fLabel + ' · ' + sel.shutterLabel + ' · ISO ' + opt.ladder.iso;
+      }
+    }
+    var anchorWarn = $('meter-anchor-warn');
+    if (anchorWarn) {
+      var guessed = (m.anchorSource || 'preset') === 'preset';
+      anchorWarn.hidden = !guessed;
+      if (guessed) {
+        var wt = $('meter-anchor-warn-text');
+        if (wt) wt.textContent = '추정값이에요 (가정한 밝기 EV ' + m.anchorEv.toFixed(1) + '). 카메라 값으로 한 번 보정해야 실제와 맞아요.';
       }
     }
     var subEl = $('meter-sub');
@@ -3778,7 +3812,7 @@
         state.meter.selectedFNumber = p.selectedFNumber;
         state.meter.shutterMode = p.shutterMode || 'photo_mech';
         if (scene) state.meter.purpose = scene.purpose;
-        if (w) state.meter.anchorEv = w.ev;
+        if (w) { state.meter.anchorEv = w.ev; state.meter.anchorSource = 'preset'; }
         syncInputValue($('meter-purpose'), state.meter.purpose);
         syncInputValue($('meter-iso'), state.meter.iso);
         syncInputValue($('meter-shutter-mode'), state.meter.shutterMode);
@@ -3788,6 +3822,9 @@
         showToast(p.label + ' 적용: ' + p.note);
       });
     }
+
+    var anchorFix = $('btn-meter-anchor-fix');
+    if (anchorFix) anchorFix.addEventListener('click', openMeterAnchorDrawer);
 
     var tripodToggle = $('btn-meter-tripod');
     if (tripodToggle) {
@@ -3860,7 +3897,8 @@
         var ss = Number($('meter-cal-ss') ? $('meter-cal-ss').value : 0.002);
         var ev = Calc.ev100(f, ss, state.meter.iso, state.meter.ndStops);
         if (isFinite(ev)) {
-          state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 10) / 10));
+          state.meter.anchorEv = clampAnchorEv(Math.round(ev * 10) / 10);
+          state.meter.anchorSource = 'camera';
           showToast('a7C II 다이얼 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 보정됨');
           renderMeterView();
         }
@@ -3874,7 +3912,8 @@
         var ex = state.coach.exif;
         var ev = (ex && ex.ev100 > 0) ? ex.ev100 : (ex && ex.fNumber > 0 && ex.shutterSec > 0 && ex.iso > 0 ? Calc.ev100(ex.fNumber, ex.shutterSec, ex.iso, 0) : null);
         if (ev) {
-          state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 10) / 10));
+          state.meter.anchorEv = clampAnchorEv(Math.round(ev * 10) / 10);
+          state.meter.anchorSource = 'exif';
           showToast('사진 코치 EV ' + state.meter.anchorEv.toFixed(1) + ' 가져옴');
           renderMeterView();
         } else {
@@ -3912,6 +3951,7 @@
         if (!w) return;
         state.meter.weatherId = wid;
         state.meter.anchorEv = w.ev;
+        state.meter.anchorSource = 'preset';
         state.meter.evComp = w.evComp;
         renderMeterView();
       });
@@ -3996,11 +4036,11 @@
     var evMinus = $('btn-meter-ev-minus');
     var evPlus = $('btn-meter-ev-plus');
     if (evMinus) evMinus.addEventListener('click', function () {
-      state.meter.anchorEv = Math.max(3, Math.round((state.meter.anchorEv - 0.5) * 10) / 10);
+      state.meter.anchorEv = clampAnchorEv(Math.round((state.meter.anchorEv - 0.5) * 10) / 10);
       renderMeterView();
     });
     if (evPlus) evPlus.addEventListener('click', function () {
-      state.meter.anchorEv = Math.min(17, Math.round((state.meter.anchorEv + 0.5) * 10) / 10);
+      state.meter.anchorEv = clampAnchorEv(Math.round((state.meter.anchorEv + 0.5) * 10) / 10);
       renderMeterView();
     });
 
@@ -4010,6 +4050,7 @@
         var b = e.target.closest('.chip');
         if (!b) return;
         state.meter.anchorEv = Number(b.getAttribute('data-mev'));
+        state.meter.anchorSource = 'preset';
         renderMeterView();
       });
     }
