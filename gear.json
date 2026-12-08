@@ -1,42 +1,192 @@
 {
   "camera": {
     "name": "Sony a7C II (ILCE-7CM2)",
-    "sensor_mm": { "w": 35.9, "h": 23.9, "src": "https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html" },
-    "resolution_px": { "w": 7008, "h": 4672, "src": "https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html" },
-    "iso_photo": { "native": [100, 51200], "extended": [50, 204800], "src": "https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html" },
-    "iso_video": { "native": [100, 51200], "extended": [50, 102400], "src": "https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html" },
-    "slog3_min_iso": { "value": 800, "verified": false, "note": "Commonly reported for this 33MP sensor family (a7 IV); not confirmed from an official spec page" },
-    "shutter": {
-      "mechanical": ["1/4000", "30"],
-      "electronic": ["1/8000", "30"],
-      "movie": ["1/8000", "1"],
+    "sensor_mm": {
+      "w": 35.9,
+      "h": 23.9,
       "src": "https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html"
     },
+    "resolution_px": {
+      "w": 7008,
+      "h": 4672,
+      "src": "https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html"
+    },
+    "iso_photo": {
+      "native": [
+        100,
+        51200
+      ],
+      "extended": [
+        50,
+        204800
+      ],
+      "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec",
+      "auto_default": [
+        100,
+        12800
+      ]
+    },
+    "iso_video": {
+      "native": [
+        100,
+        51200
+      ],
+      "extended": [
+        100,
+        102400
+      ],
+      "auto_default": [
+        100,
+        12800
+      ],
+      "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+    },
+    "slog3_min_iso": {
+      "value": 800,
+      "verified": false,
+      "note": "Commonly reported for this 33MP sensor family (a7 IV); not confirmed from an official spec page"
+    },
+    "shutter": {
+      "mechanical": [
+        "1/4000",
+        "30"
+      ],
+      "electronic": [
+        "1/8000",
+        "30"
+      ],
+      "movie": [
+        "1/8000",
+        "1"
+      ],
+      "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec",
+      "bulb": true,
+      "flash_sync": "1/160"
+    },
     "video_modes": [
-      { "name": "4K 24/25/30p full-width (7K oversampled)", "crop": 1.0 },
-      { "name": "4K 50/60p Super35", "crop": 1.5 },
-      { "name": "FHD 120p", "crop": 1.0 }
+      {
+        "name": "4K 24/25/30p full-width (7K oversampled)",
+        "crop": 1.0
+      },
+      {
+        "name": "4K 50/60p Super35",
+        "crop": 1.5
+      },
+      {
+        "name": "FHD 120p",
+        "crop": 1.0
+      }
     ],
     "video_modes_src": "https://camerahitech.com/2026/11/sony-a7c-ii-review-2026",
-    "ibis_stops": { "value": 7, "src": "https://aperturenotes.com/articles/sony-a7c-ii" },
-    "active_stabilization_crop": { "value": null, "verified": false, "note": "Active mode adds a slight crop; exact factor not published here — do not hardcode" }
+    "ibis_stops": {
+      "value": 7,
+      "cipa": true,
+      "note": "CIPA, pitch/yaw, tested with FE 50mm F1.2 GM. Tamron A078 has no OIS, so body IBIS does all stabilization. Movie: Active/Standard/Off.",
+      "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+    },
+    "active_stabilization_crop": {
+      "value": null,
+      "verified": false,
+      "note": "Active mode adds a slight crop; exact factor not published here — do not hardcode"
+    },
+    "metering_ev": {
+      "range": [
+        -3,
+        20
+      ],
+      "zones": 1200,
+      "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+    },
+    "af": {
+      "low_light_ev": -4,
+      "recognition": [
+        "Human",
+        "Animal",
+        "Bird",
+        "Insect",
+        "Car",
+        "Train",
+        "Airplane"
+      ],
+      "movie_extras": [
+        "Focus Map",
+        "AF Assist",
+        "Breathing Compensation"
+      ],
+      "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+    },
+    "burst_fps": {
+      "value": 10,
+      "mode": "Hi+",
+      "raw_buffer": 44,
+      "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+    },
+    "clear_image_zoom": {
+      "photo": 2.0,
+      "movie_4k": 1.5,
+      "movie_hd": 2.0,
+      "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+    },
+    "memory_slots": {
+      "body": 3,
+      "card": 4,
+      "note": "Body 1/2/3 per Still/Movie/S&Q mode via mode dial; M1-M4 need a memory card",
+      "src": "https://helpguide.sony.net/ilc/2360/v1/en/contents/0413_setting_memory.html"
+    },
+    "battery": {
+      "model": "NP-FZ100",
+      "cipa_shots_evf": 530,
+      "movie_continuous_min": 165,
+      "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+    }
   },
   "lens": {
     "name": "Tamron 35-100mm F/2.8 Di III VXD (A078)",
-    "focal_mm": [35, 100],
-    "aperture": { "max": 2.8, "min": 22, "constant": true },
+    "focal_mm": [
+      35,
+      100
+    ],
+    "aperture": {
+      "max": 2.8,
+      "min": 22,
+      "constant": true
+    },
     "blades": 9,
-    "min_focus_m": { "35": 0.22, "100": 0.65, "between": "not published — app must interpolate and label it as an estimate" },
-    "max_magnification": { "35": "1:3.3", "100": "1:5.9" },
+    "min_focus_m": {
+      "35": 0.22,
+      "100": 0.65,
+      "between": "not published — app must interpolate and label it as an estimate"
+    },
+    "max_magnification": {
+      "35": "1:3.3",
+      "100": "1:5.9"
+    },
     "filter_mm": 67,
     "weight_g": 565,
     "ois": false,
-    "src": "https://tamron.com/global/consumer/lenses/a078/spec.html"
+    "src": "https://www.tamron.com/global/consumer/lenses/a078/spec.html",
+    "weather_resistant": true,
+    "fluorine_coating": true,
+    "angle_of_view_deg": [
+      63.43,
+      24.42
+    ],
+    "camera_features": [
+      "Fast Hybrid AF",
+      "Eye AF",
+      "Direct Manual Focus (DMF)",
+      "In-camera Lens Correction",
+      "AF Assist"
+    ],
+    "lens_utility": "TAMRON Lens Utility (smartphone/PC) for custom functions"
   },
   "filter": {
     "name": "H&Y HD NOVA 가변 ND3-32 + CPL 슬림 (67mm)",
     "size_mm": 67,
-    "vnd_factor": [3, 32],
+    "vnd_factor": [
+      3,
+      32
+    ],
     "combined_with_cpl": true,
     "cpl_stops": {
       "min": 1.0,
@@ -45,7 +195,14 @@
       "verified": false,
       "note": "CPL 추가 감광량은 제조사 미확인 — 약 1~1.5스톱(확인 필요)으로 계산"
     },
-    "lighting": "자연광만 (조명·반사판 없음)"
+    "lighting": "자연광만 (조명·반사판 없음)",
+    "vnd_stops_approx": [
+      1.5,
+      5
+    ],
+    "cpl_independent_lock": true,
+    "notes": "CPL built into the same magnetic filter, rotated separately with a lock; front element one size larger to reduce vignetting",
+    "src": "https://www.cined.com/hy-nova-series-hd-magnetic-variable-nd3-32-cpl-filter-kit-announced/"
   },
   "defaults": {
     "coc_mm": 0.03,

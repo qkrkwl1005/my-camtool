@@ -360,16 +360,16 @@
           흑백이 아닌 <strong>Sony a7C II 컬러 사진</strong> 기준으로 화면을 탭해 피부톤·하늘·암부 존과 RGB 채널 포화를 측정하고, 최적의 조리개·셔터 조합을 계산합니다.
         </p>
         <div class="meter-empty-actions">
-          <button type="button" class="primary-cta" id="btn-meter-snap">① 한 장 찍어 기준 EV 잡기 (권장)</button>
+          <button type="button" class="primary-cta" id="btn-meter-snap">① 기준 EV 잡기 · 방금 찍은 사진 고르기 (권장)</button>
           <button type="button" class="secondary-btn" id="btn-meter-start">실시간 컬러 카메라 켜기</button>
           <button type="button" class="secondary-btn" id="btn-meter-photo-trigger">사진 파일로 측광 테스트</button>
         </div>
         <p class="meter-empty-note" id="meter-status-note">
-          iPhone Safari는 실시간 영상의 노출값을 알려주지 않습니다. 먼저 한 장 찍으면 그 사진의 노출 정보(EXIF)로 기준 EV를 자동으로 잡고, 실시간 화면은 밝기 차이(ΔEV)만 잽니다.
+          iPhone 기본 카메라 앱으로 같은 장면을 한 장 찍은 뒤 ①을 눌러 ‘사진 보관함’에서 고르세요. 그 사진의 노출 정보(EXIF)로 기준 EV를 자동으로 잡습니다. (Safari 안에서 바로 찍은 사진은 노출 정보가 빠져 있어 쓸 수 없어요.) 실시간 화면은 밝기 차이(ΔEV)만 잽니다.
         </p>
       </div>
 
-      <input type="file" id="meter-snap-input" accept="image/*" capture="environment" hidden>
+      <input type="file" id="meter-snap-input" accept="image/*,.heic,.HEIC" hidden>
       <input type="file" id="meter-photo-input" accept=".arw,.ARW,.heic,.HEIC,.heif,.HEIF,image/heic,image/heif,image/jpeg,image/png,image/webp,image/*" hidden>
 
       <div class="meter-stage" id="meter-stage" hidden>
@@ -511,7 +511,7 @@
           </div>
 
           <div class="meter-chip-group">
-            <span class="meter-group-label">ISO 직접 선택</span>
+            <span class="meter-group-label">최저 ISO (손으로 들면 셔터가 느릴 때 자동으로 올림)</span>
             <div class="chip-row meter-iso-row" id="meter-iso-quick">
               <button type="button" class="chip active" data-miso="100">100</button>
               <button type="button" class="chip" data-miso="200">200</button>
@@ -519,6 +519,7 @@
               <button type="button" class="chip" data-miso="800">800</button>
               <button type="button" class="chip" data-miso="1600">1600</button>
               <button type="button" class="chip" data-miso="3200">3200</button>
+              <button type="button" class="chip" id="btn-meter-tripod" aria-pressed="false">삼각대</button>
             </div>
           </div>
 

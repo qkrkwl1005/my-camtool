@@ -11,6 +11,11 @@ Personal offline PWA field camera helper for **Sony a7C II (ILCE-7CM2) + Tamron 
 - `REVIEW.md` — Round 1, Opus 검토, Round 2, Round 3 (`MY_GEAR.md`), and Opus Final Polish (Items 1–11)
 
 ## Current State
+- **v27 (2026-12-09) — fixes from the user's iPhone test video + official gear research**:
+  - Safari `capture` photos had no exposure EXIF → meter step ① now picks a photo from the library (taken with the iPhone Camera app); on missing EXIF the 기준 EV drawer opens and flashes.
+  - `meterShutterFloor` + auto ISO in `optimizeColorZoneExposure` (photo only): slower than 1/focal (portrait 1/125, landscape IBIS-credited) → ISO raised up to ISO AUTO max 12800; `tripod` toggle (`#btn-meter-tripod`) turns it off.
+  - Filter-on-in-dim-light alert, "필터 N스톱" labels (was "ND2.8"), meter toasts at the top.
+  - `gear.json` re-verified against Sony's official spec page / Help Guide and Tamron's page: movie ISO 100–102400 (was 50), ISO AUTO 100–12800, IBIS 7 stops CIPA (lens has no OIS), metering EV −3–20, AF EV −4, recognition targets, Hi+ 10 fps / RAW buffer 44, Clear Image Zoom, memory 1–3 + M1–M4, battery, lens sealing/fluorine, H&Y CPL integrated with lock. `node tests.js` 382 passed.
 - **v26 (2026-12-09) — gap review with Antigravity, then implemented** (pure logic in `calc.js`, UI in the 태양·도구 tab):
   - Meter: "① 한 장 찍어 기준 EV 잡기" (`#meter-snap-input`, `capture="environment"`) is the first step; EXIF sets `anchorEv`, toast when EXIF is missing. Live view = relative ΔEV only.
   - `solveMotionShutter` + `SUBJECT_MOTION_PRESETS` (IBIS credit 2 stops, estimate) → ISO AUTO Min. SS.
