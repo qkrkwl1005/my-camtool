@@ -4549,7 +4549,7 @@
   // auto-exposed to "correct", so we shift it by (correct EV - settings EV) stops.
   function simulateCameraExposure(opts) {
     var o = opts || {};
-    var settingsEv = ev100(o.fNumber, o.shutterSec, o.iso, o.ndStops || 0);
+    var settingsEv = ev100Apex(o.fNumber, o.shutterSec, o.iso, o.ndStops || 0);
     if (!isFinite(settingsEv) || !isFinite(o.targetEv100)) return null;
     var offset = o.targetEv100 - settingsEv;
     var clamped = Math.max(-8, Math.min(4, offset));
@@ -4611,6 +4611,57 @@
     lumas.sort(function (a, b) { return a - b; });
     var pct = function (q) { return lumas[Math.min(n - 1, Math.floor(q * n))]; };
     return { meanYLin: mean, underStops: log2(Math.max(mean, 1e-5) / 0.18), crushedFraction: crushed / n, p50: pct(0.5), p90: pct(0.9) };
+  }
+
+  // Sony a7C II Creative Look FL, DRO off: measured JPEG luma (0–255) vs scene exposure in stops relative to
+  // the camera-metered average (s = 0). 6-frame bracket DSC01309–14 (2026-12-09), 0.25-stop bins, isotonic.
+  // Leave-one-out preview error 1–6/255 vs 18–28/255 for the plain linear LUT.
+  var FL_TONE_STOPS = [-6.13, -5.88, -5.63, -5.38, -5.13, -4.88, -4.63, -4.38, -4.13, -3.88, -3.63, -3.38, -3.13, -2.88, -2.63, -2.38, -2.13, -1.88, -1.63, -1.38, -1.13, -0.88, -0.63, -0.38, -0.13, 0.13, 0.38, 0.63, 0.88, 1.13, 1.38, 1.63, 1.88, 2.13, 2.38, 2.63, 2.88, 3.13, 3.38];
+  var FL_TONE_Y = [1.7, 2.0, 2.05, 2.9, 3.4, 4.2, 4.7, 5.8, 7.2, 9.1, 11.0, 13.9, 16.4, 20.1, 23.9, 29.0, 35.6, 43.4, 51.9, 62.7, 74.4, 87.7, 103.1, 117.0, 135.8, 152.4, 169.9, 184.1, 197.4, 210.9, 220.1, 226.5, 231.6, 236.0, 239.1, 242.1, 245.1, 248.3, 251.3];
+  function sonyFlToneY(s) {
+    var xs = FL_TONE_STOPS;
+    var ys = FL_TONE_Y;
+    var n = xs.length;
+    if (!isFinite(s)) return s > 0 ? 255 : 0;
+    if (s <= xs[0]) return ys[0] * Math.pow(2, (s - xs[0]) * 1.5);
+    if (s >= xs[n - 1]) return 255 - (255 - ys[n - 1]) * Math.pow(2, -(s - xs[n - 1]) * 2);
+    for (var i = 1; i < n; i++) {
+      if (s <= xs[i]) {
+        var t = (s - xs[i - 1]) / (xs[i] - xs[i - 1]);
+        return ys[i - 1] + t * (ys[i] - ys[i - 1]);
+      }
+    }
+    return ys[n - 1];
+  }
+  function sonyFlToneInv(y) {
+    var lo = -14;
+    var hi = 10;
+    for (var k = 0; k < 50; k++) {
+      var mid = (lo + hi) / 2;
+      if (sonyFlToneY(mid) < y) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+  // Preview LUT (0–1 in/out) that shows what the a7C II JPEG would look like at offsetStops.
+  // source 'camera': input is a Sony FL JPEG itself → T(T⁻¹(v) + k).
+  // source 'phone': input is an auto-exposed phone frame (average ≈ 18%) → T(log2(lin/0.18) + k).
+  function buildCameraLookLut(offsetStops, size, source) {
+    var n = size || 256;
+    var k = Math.max(-10, Math.min(6, offsetStops || 0));
+    var out = new Array(n);
+    for (var i = 0; i < n; i++) {
+      var v = i / (n - 1);
+      var s = source === 'camera'
+        ? sonyFlToneInv(Math.max(0.5, Math.min(254.5, v * 255)))
+        : log2(Math.max(srgbToLinear01(v), 1e-6) / 0.18);
+      out[i] = Math.max(0, Math.min(1, sonyFlToneY(s + k) / 255));
+    }
+    return out;
+  }
+  // EV100 on the camera's true 1/3-stop APEX scale (EXIF and pickers show rounded labels like 6s, f/5.6).
+  function ev100Apex(fNumber, shutterSec, iso, ndStops) {
+    var third = function (x) { return Math.round(x * 3) / 3; };
+    return third(2 * log2(fNumber)) + third(-log2(shutterSec)) - third(log2(iso / 100)) + (ndStops || 0);
   }
 
   function lutClipFraction(offsetStops, histogram256) {
@@ -4708,6 +4759,10 @@
     cameraToneCurve: cameraToneCurve,
     buildExposureLut: buildExposureLut,
     lutClipFraction: lutClipFraction,
+    sonyFlToneY: sonyFlToneY,
+    sonyFlToneInv: sonyFlToneInv,
+    buildCameraLookLut: buildCameraLookLut,
+    ev100Apex: ev100Apex,
     photoExposureStats: photoExposureStats,
     LONG_EXPOSURE_TARGETS: LONG_EXPOSURE_TARGETS,
     solveLongExposure: solveLongExposure,

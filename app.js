@@ -3163,14 +3163,18 @@
   }
 
   // Push the camera tone LUT into the inline SVG filter; returns the CSS filter to use.
-  var lastSimLutOffset = null;
+  // Uses the measured a7C II FL tone curve: a loaded Sony JPEG is re-exposed along that curve;
+  // a phone frame (or non-Sony photo) is mapped through it from linear light.
+  var lastSimLutKey = null;
   function applyCameraSimLut(offsetStops) {
     var r = $('cam-sim-r');
     if (!r) return 'brightness(' + Math.pow(2, offsetStops / 2.2).toFixed(3) + ')';
     var rounded = Math.round(offsetStops * 20) / 20;
-    if (rounded !== lastSimLutOffset) {
-      lastSimLutOffset = rounded;
-      var table = Calc.buildExposureLut(rounded, 33).map(function (v) { return v.toFixed(4); }).join(' ');
+    var source = (state.meter.active === 'photo' && state.meter.photoSony) ? 'camera' : 'phone';
+    var key = source + '|' + rounded;
+    if (key !== lastSimLutKey) {
+      lastSimLutKey = key;
+      var table = Calc.buildCameraLookLut(rounded, 129, source).map(function (v) { return v.toFixed(4); }).join(' ');
       ['cam-sim-r', 'cam-sim-g', 'cam-sim-b'].forEach(function (id) {
         var fn = $(id);
         if (fn) fn.setAttribute('tableValues', table);
@@ -3224,6 +3228,7 @@
   function loadMeterPhotoFile(file) {
     if (!file) return;
     pendingPhotoCheck = null;
+    state.meter.photoSony = false;
     stopMeterCamera();
     var drawPhotoUrl = function (imgUrl, revokeAfter) {
       var img = new Image();
@@ -3266,11 +3271,12 @@
         var bytes = new Uint8Array(buf);
         var parsed = Calc.parsePhotoContainer(bytes);
         if (parsed && parsed.exif && parsed.exif.found) {
-          var ev = parsed.exif.ev100;
-          if (!(ev > 0) && parsed.exif.fNumber > 0 && parsed.exif.shutterSec > 0 && parsed.exif.iso > 0) {
-            ev = Calc.ev100(parsed.exif.fNumber, parsed.exif.shutterSec, parsed.exif.iso, 0);
-          }
-          if (ev > 0) {
+          // Camera settings on the true 1/3-stop APEX scale (EXIF "6s" is really 6.35s).
+          var ev = (parsed.exif.fNumber > 0 && parsed.exif.shutterSec > 0 && parsed.exif.iso > 0)
+            ? Calc.ev100Apex(parsed.exif.fNumber, parsed.exif.shutterSec, parsed.exif.iso, 0)
+            : parsed.exif.ev100;
+          state.meter.photoSony = /sony/i.test(parsed.exif.make || '');
+          if (typeof ev === 'number' && isFinite(ev)) {
             // EXIF holds the camera settings; light lost in a front filter was still in the scene.
             // Default: the reference was shot with the filter set now; the user can change it (#meter-ref-nd).
             var ndAtShot = Number(state.meter.ndStops) || 0;
