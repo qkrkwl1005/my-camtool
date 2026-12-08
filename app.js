@@ -131,6 +131,15 @@
         fovDist: 3,
         fovAspect: '3:2',
         fovCrop: 'ff'
+      },
+      tools: {
+        motionId: 'portrait',
+        motionFocal: 50,
+        motionEv: 13,
+        motionAp: 2.8,
+        longTarget: 'silk',
+        longBaseDen: 125,
+        checklistId: 'still1'
       }
     };
   }
@@ -157,6 +166,7 @@
   var meterTimerRemaining = 0;
   var meterTimerTarget = 0;
   var lastSunWeather = null;
+  var checklistTicks = {};
   var wakeLockSentinel = null;
 
   function requestWakeLock() {
@@ -187,6 +197,7 @@
         backlight: state.backlight,
         sunCityId: state.sun.cityId,
         calc: state.calc,
+        tools: state.tools,
         meter: {
           meteringMode: state.meter.meteringMode,
           sceneId: state.meter.sceneId,
@@ -234,6 +245,7 @@
         }
       }
       if (saved.calc) Object.assign(state.calc, saved.calc);
+      if (saved.tools && typeof saved.tools === 'object') Object.assign(state.tools, saved.tools);
       if (saved.meter) Object.assign(state.meter, saved.meter);
     } catch (e) {}
   }
@@ -755,6 +767,7 @@
       coachVideoProfile: state.coach.videoProfile,
       coachVideoFps: state.coach.videoFps,
       calc: state.calc,
+      tools: state.tools,
       meter: {
         meteringMode: state.meter.meteringMode, focalMm: state.meter.focalMm,
         subjectM: state.meter.subjectM, bgM: state.meter.bgM, zebraOn: state.meter.zebraOn,
@@ -806,6 +819,8 @@
       stopCompass();
       state.sun = def.sun;
       state.calc = def.calc;
+      state.tools = def.tools;
+      checklistTicks = {};
       syncInputValue($('d-exp-mode'), state.calc.expMode);
       syncInputValue($('d-exp-solve'), state.calc.solveFor);
       syncInputValue($('d-exp-aperture'), state.calc.ap);
@@ -832,6 +847,7 @@
       state.coach.baseLook = prev.coachLook;
       if (prev.coachVideoProfile) state.coach.videoProfile = prev.coachVideoProfile;
       if (prev.coachVideoFps) state.coach.videoFps = prev.coachVideoFps;
+      if (prev.tools) Object.assign(state.tools, prev.tools);
       if (prev.calc) {
         Object.assign(state.calc, prev.calc);
         syncInputValue($('d-exp-mode'), state.calc.expMode);
@@ -1667,7 +1683,7 @@
     if (compBtn) {
       compBtn.classList.toggle('is-live', su.compassActive);
       compBtn.querySelector('span').textContent = su.compassActive ? '나침반 켜짐 (끄기)' : '실시간 나침반';
-    }
+    }    renderSunTimeline();
   }
 
   function stopCompass() {
@@ -1869,6 +1885,278 @@
     }).join('');
   }
 
+  /* =========================================================
+     v26 Tools — Motion shutter · VND long exposure ·
+     Menu checklist (MR 1·2·3) · Sun timeline · Backup
+     ========================================================= */
+  function setChipActive(containerId, attr, matchFn) {
+    document.querySelectorAll('#' + containerId + ' .chip').forEach(function (b) {
+      var active = !!matchFn(b.getAttribute(attr));
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function warnHtml(list) {
+    if (!list || !list.length) return '';
+    return '<div class="mini-answer-warn">' + list.map(function (w) { return esc(w.message); }).join(' · ') + '</div>';
+  }
+
+  function currentMotionResult() {
+    var t = state.tools;
+    return Calc.solveMotionShutter({ subjectId: t.motionId, focalMm: t.motionFocal, ev: t.motionEv, aperture: t.motionAp }, GEAR);
+  }
+
+  function renderMotionTool() {
+    var t = state.tools;
+    var box = $('motion-subject-chips');
+    if (box && !box.children.length) {
+      box.innerHTML = Calc.SUBJECT_MOTION_PRESETS.map(function (p) {
+        return '<button type="button" class="chip" data-msubj="' + esc(p.id) + '">' + esc(p.label) + '</button>';
+      }).join('');
+    }
+    setChipActive('motion-subject-chips', 'data-msubj', function (v) { return v === t.motionId; });
+    setChipActive('motion-focal-chips', 'data-mfocal', function (v) { return Number(v) === t.motionFocal; });
+    setChipActive('motion-ev-chips', 'data-mev2', function (v) { return Number(v) === t.motionEv; });
+    setChipActive('motion-ap-chips', 'data-map', function (v) { return Math.abs(Number(v) - t.motionAp) < 0.05; });
+    var r = currentMotionResult();
+    var isoLine = r.iso ? (' · f/' + r.aperture + '에서 ISO ' + r.iso) : '';
+    var minSs = r.isoAutoMinSsLabel
+      ? '<div class="mini-answer-sub">a7C II: ISO AUTO Min. SS를 <strong>' + esc(r.isoAutoMinSsLabel) + '</strong>로 (' + esc(r.menuPath) + ')</div>'
+      : '';
+    $('motion-result').innerHTML =
+      '<div class="mini-answer-main">' + esc(r.headline + isoLine) + '</div>' +
+      '<div class="mini-answer-sub">' + esc(r.why) + '</div>' + minSs + warnHtml(r.warnings);
+  }
+
+  function renderLongTool() {
+    var t = state.tools;
+    var box = $('long-target-chips');
+    if (box && !box.children.length) {
+      box.innerHTML = Calc.LONG_EXPOSURE_TARGETS.map(function (p) {
+        return '<button type="button" class="chip" data-ltarget="' + esc(p.id) + '">' + esc(p.label) + '</button>';
+      }).join('');
+    }
+    setChipActive('long-target-chips', 'data-ltarget', function (v) { return v === t.longTarget; });
+    setChipActive('long-base-chips', 'data-lbase', function (v) { return Number(v) === t.longBaseDen; });
+    var r = Calc.solveLongExposure({ baseSec: 1 / t.longBaseDen, targetId: t.longTarget, cplStops: state.cplStops }, GEAR);
+    var alt = r.alternatives.length
+      ? '<div class="mini-answer-sub">대안: ' + r.alternatives.map(esc).join(' / ') + '</div>'
+      : '';
+    $('long-result').innerHTML =
+      '<div class="mini-answer-main">' + esc(r.headline) + '</div>' +
+      '<div class="mini-answer-sub">' + esc(r.why) + '</div>' + alt + warnHtml(r.warnings);
+  }
+
+  function renderChecklistTool() {
+    var t = state.tools;
+    var box = $('checklist-profile-chips');
+    if (box && !box.children.length) {
+      box.innerHTML = Calc.CHECKLIST_PROFILES.map(function (p) {
+        return '<button type="button" class="chip chip-two-line" data-cprof="' + esc(p.id) + '"><span>' + esc(p.slot) + '</span><small>' + esc(p.label) + '</small></button>';
+      }).join('');
+    }
+    setChipActive('checklist-profile-chips', 'data-cprof', function (v) { return v === t.checklistId; });
+    var motion = currentMotionResult();
+    var vRes = Calc.solveVideoNd({ fps: state.video.fps, fNumber: state.video.aperture, sceneEv: state.video.ev, profile: state.video.profile, cplStops: state.cplStops }, GEAR);
+    var vDisp = Calc.formatTabCDisplay(vRes, GEAR);
+    var prof = Calc.CHECKLIST_PROFILES.filter(function (p) { return p.id === t.checklistId; })[0];
+    var useVideo = prof && prof.id === 'movie1' && state.video.profile === 'slog3' && state.video.fps === 24;
+    var list = Calc.buildCameraChecklist(t.checklistId, {
+      isoAutoMinSsLabel: motion.isoAutoMinSsLabel,
+      videoHeadline: useVideo && vDisp && vDisp.headline ? vDisp.headline : null
+    }, GEAR);
+    var done = checklistTicks[t.checklistId] || {};
+    var count = 0;
+    $('checklist-items').innerHTML = list.items.map(function (it, i) {
+      var on = !!done[i];
+      if (on) count++;
+      return '<li class="cam-check-item' + (on ? ' is-done' : '') + '">' +
+        '<label><input type="checkbox" data-ci="' + i + '"' + (on ? ' checked' : '') + '>' +
+        '<span class="cam-check-text"><span class="cam-check-head"><strong>' + esc(it.label) + '</strong> → ' + esc(it.value) + '</span>' +
+        '<span class="cam-check-path">' + esc(it.path) + '</span>' +
+        (it.why ? '<span class="cam-check-why">' + esc(it.why) + '</span>' : '') +
+        '</span></label></li>';
+    }).join('');
+    $('checklist-progress').textContent = list.profile.slot + ' · ' + list.profile.label + ' — ' + count + ' / ' + list.items.length + ' 완료';
+  }
+
+
+  function renderSunTimeline() {
+    var body = $('sun-timeline-body');
+    if (!body) return;
+    var drawer = $('sun-timeline-drawer');
+    if (drawer && !drawer.open) return;
+    var su = state.sun;
+    var parts = (su.dateStr || todayIso()).split('-');
+    var yr = Number(parts[0]) || 2026;
+    var mo = Number(parts[1]) || 6;
+    var dy = Number(parts[2]) || 21;
+    var cityObj = Calc.TRAVEL_CITIES.filter(function (c) { return c.id === su.cityId; })[0];
+    var effTz = cityObj ? Calc.effectiveTzOffsetMin(cityObj, yr, mo, dy) : su.tzOffsetMin;
+    var tl = Calc.sunTimeline({ lat: su.lat, lon: su.lon, year: yr, month: mo, day: dy, tzOffsetMin: effTz, stepMin: 10 });
+    function table(title, rows) {
+      if (!rows.length) return '<p class="checklist-note">' + esc(title) + ': 이 날짜·위치에선 해당 시간이 없습니다.</p>';
+      return '<div class="sun-tl-title">' + esc(title) + '</div>' +
+        '<div class="sun-tl" role="table">' +
+        '<div class="sun-tl-row sun-tl-head" role="row"><span>시각</span><span>해 방향</span><span>고도</span><span>CPL 90°</span></div>' +
+        rows.map(function (r) {
+          var cur = Math.abs(r.minutesLocal - su.minutesLocal) < 5;
+          return '<button type="button" class="sun-tl-row ph-' + r.phase + (cur ? ' is-current' : '') + '" role="row" data-tlmin="' + r.minutesLocal + '">' +
+            '<span>' + esc(r.timeLabel) + ' <em>' + esc(r.phaseLabel) + '</em></span>' +
+            '<span>' + esc(r.compassKo) + ' ' + Math.round(r.azimuthDeg) + '°</span>' +
+            '<span>' + r.elevationDeg.toFixed(0) + '°</span>' +
+            '<span>' + esc(Calc.formatCompassKorean(r.cplAz1)) + ' / ' + esc(Calc.formatCompassKorean(r.cplAz2)) + '</span>' +
+          '</button>';
+        }).join('') + '</div>';
+    }
+    body.innerHTML =
+      '<p class="checklist-note">' + esc(su.dateStr) + ' 기준. 줄을 누르면 그 시각으로 나침반·날씨가 맞춰집니다.</p>' +
+      table('아침 (블루 → 골든)', tl.morning) + table('저녁 (골든 → 블루)', tl.evening);
+  }
+
+  function fetchSunWeather() {
+    var su = state.sun;
+    var isToday = (su.dateStr || todayIso()) === todayIso();
+    var base = 'https://api.open-meteo.com/v1/forecast?latitude=' + encodeURIComponent(su.lat.toFixed(4)) +
+      '&longitude=' + encodeURIComponent(su.lon.toFixed(4)) + '&timezone=auto';
+    var url = isToday
+      ? base + '&current=weather_code,cloud_cover,temperature_2m,is_day'
+      : base + '&hourly=weather_code,cloud_cover,temperature_2m,is_day&start_date=' + encodeURIComponent(su.dateStr) + '&end_date=' + encodeURIComponent(su.dateStr);
+    return fetch(url).then(function (r) { return r.json(); }).then(function (data) {
+      if (isToday) {
+        var cur = data && data.current;
+        if (!cur) throw new Error('no-data');
+        return { cur: cur, prefix: '지금 ' };
+      }
+      var pick = Calc.pickHourlyForecast(data && data.hourly, su.dateStr, su.minutesLocal);
+      if (!pick) throw new Error('out-of-range');
+      var idx = data.hourly.time.indexOf(pick.time);
+      return {
+        cur: { cloud_cover: pick.cloudCover, weather_code: pick.weatherCode, is_day: pick.isDay, temperature_2m: data.hourly.temperature_2m ? data.hourly.temperature_2m[idx] : NaN },
+        prefix: su.dateStr.slice(5).replace('-', '/') + ' ' + pick.time.slice(11) + ' 예보 · '
+      };
+    });
+  }
+
+  function exportBackup() {
+    var raw = null;
+    try { raw = JSON.parse(localStorage.getItem(STATE_STORAGE_KEY) || 'null'); } catch (e) { raw = null; }
+    var payload = Calc.buildBackupPayload(loadUserPresets(), raw, new Date().toISOString());
+    var text = JSON.stringify(payload, null, 2);
+    var name = 'camtool-backup-' + todayIso() + '.json';
+    var blob = new Blob([text], { type: 'application/json' });
+    var file = null;
+    try { file = new File([blob], name, { type: 'application/json' }); } catch (e) { file = null; }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+      navigator.share({ files: [file], title: '카메라 도우미 백업' }).catch(function () {});
+      return;
+    }
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    showToast('백업 파일 저장됨 (' + payload.presets.length + '개 프리셋)');
+  }
+
+  function importBackupFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var res = Calc.parseBackupPayload(String(reader.result || ''));
+      if (!res.ok) { showToast(res.error); return; }
+      var prevPresets = loadUserPresets();
+      var prevState = null;
+      try { prevState = localStorage.getItem(STATE_STORAGE_KEY); } catch (e) {}
+      writeUserPresets(res.presets);
+      if (res.appState) {
+        try { localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(res.appState)); } catch (e) {}
+        restoreAppState();
+      }
+      renderQuickPresets();
+      renderCurrentView();
+      showToast('복원 완료 · 프리셋 ' + res.presets.length + '개', function () {
+        writeUserPresets(prevPresets);
+        try { if (prevState) localStorage.setItem(STATE_STORAGE_KEY, prevState); } catch (e) {}
+        restoreAppState();
+        renderQuickPresets();
+        renderCurrentView();
+      });
+    };
+    reader.onerror = function () { showToast('파일을 읽을 수 없습니다'); };
+    reader.readAsText(file);
+  }
+
+  function renderExtraTools() {
+    renderMotionTool();
+    renderLongTool();
+    renderChecklistTool();
+    renderSunTimeline();
+  }
+
+  function wireExtraTools() {
+    function onChip(containerId, attr, fn) {
+      var el = $(containerId);
+      if (!el) return;
+      el.addEventListener('click', function (e) {
+        var b = e.target.closest('[' + attr + ']');
+        if (!b) return;
+        fn(b.getAttribute(attr));
+        saveAppState();
+        renderExtraTools();
+      });
+    }
+    onChip('motion-subject-chips', 'data-msubj', function (v) { state.tools.motionId = v; });
+    onChip('motion-focal-chips', 'data-mfocal', function (v) { state.tools.motionFocal = Number(v); });
+    onChip('motion-ev-chips', 'data-mev2', function (v) { state.tools.motionEv = Number(v); });
+    onChip('motion-ap-chips', 'data-map', function (v) { state.tools.motionAp = Number(v); });
+    onChip('long-target-chips', 'data-ltarget', function (v) { state.tools.longTarget = v; });
+    onChip('long-base-chips', 'data-lbase', function (v) { state.tools.longBaseDen = Number(v); });
+    onChip('checklist-profile-chips', 'data-cprof', function (v) { state.tools.checklistId = v; });
+
+    var items = $('checklist-items');
+    if (items) {
+      items.addEventListener('change', function (e) {
+        var cb = e.target.closest('input[data-ci]');
+        if (!cb) return;
+        var id = state.tools.checklistId;
+        checklistTicks[id] = checklistTicks[id] || {};
+        checklistTicks[id][cb.getAttribute('data-ci')] = cb.checked;
+        renderChecklistTool();
+      });
+    }
+
+    var tlDrawer = $('sun-timeline-drawer');
+    if (tlDrawer) tlDrawer.addEventListener('toggle', renderSunTimeline);
+    var tlBody = $('sun-timeline-body');
+    if (tlBody) {
+      tlBody.addEventListener('click', function (e) {
+        var row = e.target.closest('[data-tlmin]');
+        if (!row) return;
+        state.sun.minutesLocal = Number(row.getAttribute('data-tlmin'));
+        renderSunView();
+        var card = $('a-sun-result');
+        if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+
+    var exp = $('btn-backup-export');
+    if (exp) exp.addEventListener('click', exportBackup);
+    var imp = $('btn-backup-import');
+    var impInput = $('backup-import-input');
+    if (imp && impInput) imp.addEventListener('click', function () { impInput.click(); });
+    if (impInput) {
+      impInput.addEventListener('change', function (e) {
+        if (e.target.files && e.target.files[0]) importBackupFile(e.target.files[0]);
+        e.target.value = '';
+      });
+    }
+  }
+
   function renderCurrentView() {
     if (state.view === 'setup') renderSetupMode();
     else if (state.view === 'meter') renderMeterView();
@@ -1876,6 +2164,7 @@
     else {
       renderSunView();
       renderCalcTool();
+      renderExtraTools();
       renderGearSpec();
     }
   }
@@ -2349,23 +2638,21 @@
       sunWeatherBtn.addEventListener('click', function () {
         sunWeatherBtn.disabled = true;
         sunWeatherBtn.textContent = '날씨 불러오는 중…';
-        var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + encodeURIComponent(state.sun.lat.toFixed(4)) +
-          '&longitude=' + encodeURIComponent(state.sun.lon.toFixed(4)) +
-          '&current=weather_code,cloud_cover,temperature_2m,is_day&timezone=auto';
-        fetch(url).then(function (r) { return r.json(); }).then(function (data) {
-          var cur = data && data.current;
-          if (!cur) throw new Error('no-data');
+        fetchSunWeather().then(function (got) {
+          var cur = got.cur;
           var mapped = Calc.mapWeatherToPreset(cur.cloud_cover, cur.weather_code, cur.is_day);
           lastSunWeather = mapped;
           var banner = $('sun-weather-banner');
           var txt = $('sun-weather-text');
           if (banner && txt) {
-            txt.textContent = Math.round(cur.temperature_2m) + '°C · ' + mapped.label + ' · 추정 EV ' + mapped.ev.toFixed(1);
+            txt.textContent = got.prefix + (isFinite(cur.temperature_2m) ? Math.round(cur.temperature_2m) + '°C · ' : '') + mapped.label + ' · 추정 EV ' + mapped.ev.toFixed(1);
             banner.hidden = false;
           }
           showToast(mapped.advice);
-        }).catch(function () {
-          showToast('오프라인이거나 날씨 서버 연결 실패 — 직접 날씨를 선택해 주세요');
+        }).catch(function (err) {
+          showToast(err && err.message === 'out-of-range'
+            ? '그 날짜는 예보 범위(약 16일) 밖이에요 — 가까워지면 다시 눌러 주세요'
+            : '오프라인이거나 날씨 서버 연결 실패 — 직접 날씨를 선택해 주세요');
         }).finally(function () {
           sunWeatherBtn.disabled = false;
           sunWeatherBtn.textContent = '현재 지역 날씨 · 구름량 측정';
@@ -2434,6 +2721,7 @@
 
     // Lifecycle & resize
     wireMeterEvents();
+    wireExtraTools();
     window.addEventListener('scroll', updateStickyBar, { passive: true });
     window.addEventListener('resize', function () { requestAnimationFrame(syncAllThumbs); }, { passive: true });
     document.addEventListener('visibilitychange', function () {
@@ -2749,12 +3037,16 @@
               syncPickerTriggers();
             }
             showToast('EXIF 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 자동 보정됨');
+          } else {
+            showToast('노출 정보(EXIF)를 못 읽었어요 — 기준 EV를 직접 골라 주세요');
           }
           if (parsed.format === 'arw' && parsed.exif.embeddedJpeg) {
             var jBlob = new Blob([bytes.subarray(parsed.exif.embeddedJpeg.offset, parsed.exif.embeddedJpeg.offset + parsed.exif.embeddedJpeg.length)], { type: 'image/jpeg' });
             drawPhotoUrl(URL.createObjectURL(jBlob), true);
             return;
           }
+        } else {
+          showToast('노출 정보(EXIF)가 없는 사진이에요 — 기준 EV를 직접 골라 주세요');
         }
         drawPhotoUrl(URL.createObjectURL(file), true);
       }).catch(function () {
@@ -3297,6 +3589,20 @@
   function wireMeterEvents() {
     var startBtn = $('btn-meter-start');
     if (startBtn) startBtn.addEventListener('click', startMeterCamera);
+
+    var snapBtn = $('btn-meter-snap');
+    var snapReopen = $('btn-meter-snap-reopen');
+    var snapInput = $('meter-snap-input');
+    if (snapBtn && snapInput) snapBtn.addEventListener('click', function () { snapInput.click(); });
+    if (snapReopen && snapInput) snapReopen.addEventListener('click', function () { snapInput.click(); });
+    if (snapInput) {
+      snapInput.addEventListener('change', function (e) {
+        if (e.target.files && e.target.files[0]) {
+          loadMeterPhotoFile(e.target.files[0]);
+          e.target.value = '';
+        }
+      });
+    }
 
     var photoTrigger = $('btn-meter-photo-trigger');
     var photoReopen = $('btn-meter-photo-reopen');

@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v25'") !== -1, 'sw.js bumps cache version to my-camtool-v25');
+assert(swJs.indexOf("'my-camtool-v26'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1461,7 +1461,7 @@ assert(
   assert(
     styleCss.indexOf('.glass-card {') !== -1 &&
     styleCss.indexOf('.chip-row {') !== -1 &&
-    indexHtml.indexOf('class="primary-cta" id="btn-meter-start"') !== -1 &&
+    indexHtml.indexOf('class="primary-cta" id="btn-meter-snap"') !== -1 &&
     appJs.indexOf("else if (state.view === 'meter')") !== -1,
     'style.css, index.html, and app.js wire glass-card, chip-row, primary-cta, and meter reset'
   );
@@ -1576,6 +1576,90 @@ assert(
     indexHtml.indexOf('Classic Chrome') !== -1 &&
     indexHtml.indexOf('CPL') !== -1,
     'beginner focus/CPL and color/LUT/+2 EV guides wired in index.html'
+  );
+})();
+
+// 30. v26 — subject-motion shutter, VND long exposure, menu checklist, sun timeline, backup
+(function () {
+  // Motion: walking person at 100mm → subject limit 1/250 beats handheld (1/100 × 2^2 IBIS ≈ 1/25)
+  var walk = Calc.solveMotionShutter({ subjectId: 'walking', focalMm: 100, ev: 12, aperture: 2.8 }, gearJson);
+  assertClose(walk.shutterSec, 1 / 250, 1e-9, 'motion: walking → 1/250s');
+  assert(walk.limitedBy === 'subject' && walk.isoAutoMinSsLabel === '1/250초', 'motion: walking limited by subject, ISO AUTO Min SS 1/250');
+  // ISO at EV12, f/2.8, 1/250: 100 × 7.84 / (0.004 × 4096) = 47.9 → clamps to native min 100 with light-spare info
+  assert(walk.iso === 100 && walk.warnings.some(function (w) { return w.code === 'LIGHT_SPARE'; }), 'motion: bright scene keeps ISO 100 and reports spare light');
+
+  // Still landscape at 35mm handheld: 1/35 × 4 ≈ 1/8.75 → floor to a listed step no slower than that
+  var still = Calc.solveMotionShutter({ subjectId: 'still', focalMm: 35 }, gearJson);
+  assert(still.limitedBy === 'handheld' && still.shutterSec <= (4 / 35) + 1e-9 && still.shutterSec >= 1 / 15, 'motion: still subject uses IBIS-credited handheld limit (~1/10)');
+
+  // Kids indoors (EV5) at f/2.8, 1/500 → ISO = 100 × 7.84 / (0.002 × 32) = 12250 → ceil 12800, no noise warn at 12800
+  var kids = Calc.solveMotionShutter({ subjectId: 'kids', focalMm: 50, ev: 5, aperture: 2.8 }, gearJson);
+  assert(kids.shutterSec === 1 / 500 && kids.iso === 12800, 'motion: kids indoor EV5 → 1/500 at ISO 12800');
+  var fastDark = Calc.solveMotionShutter({ subjectId: 'fast', focalMm: 100, ev: 5, aperture: 2.8 }, gearJson);
+  assert(fastDark.iso > 12800 && fastDark.warnings.some(function (w) { return w.code === 'ISO_NOISE'; }), 'motion: fast subject in the dark warns about noise');
+  var pan = Calc.solveMotionShutter({ subjectId: 'panning', focalMm: 70 }, gearJson);
+  assert(pan.isoAutoMinSsLabel === null && pan.headline.indexOf('S 모드') !== -1, 'motion: panning recommends S mode, no ISO AUTO Min SS');
+  // Exposure equivalence check: resulting EV of (aperture, shutter, iso) equals scene EV within 1/3 stop when ISO not clamped
+  var evBack = Calc.ev100(kids.aperture, kids.shutterSec, kids.iso, 0);
+  assert(evBack <= 5 + 1e-9 && evBack > 5 - 0.34, 'motion: ISO is rounded up so exposure is not under (≤1/3 stop)');
+
+  // Long exposure: 1/125 base, silk target 0.5s needs log2(62.5)=5.97 stops → within VND+CPL (1.58..5 + 1.25)
+  var silk = Calc.solveLongExposure({ baseSec: 1 / 125, targetId: 'silk', cplStops: 1.25 }, gearJson);
+  assertClose(silk.totalStops, Math.log(0.5 * 125) / Math.LN2, 1e-6, 'long: silk total stops match requirement');
+  assertClose(silk.resultSec, 0.5, 1e-6, 'long: silk lands exactly on 0.5s');
+  assert(silk.shortfallStops === 0 && silk.inTarget, 'long: silk achievable with H&Y VND');
+  // Clouds 15s from 1/125 needs 10.87 stops → VND max 5 + CPL 1.25 = 6.25 → shortfall 4.62
+  var clouds = Calc.solveLongExposure({ baseSec: 1 / 125, targetId: 'clouds', cplStops: 1.25 }, gearJson);
+  assertClose(clouds.shortfallStops, Math.log(15 * 125) / Math.LN2 - 6.25, 1e-6, 'long: clouds shortfall = needed − (5 + CPL)');
+  assert(!clouds.inTarget && clouds.alternatives.length >= 3 && clouds.warnings.some(function (w) { return w.code === 'VND_TOO_WEAK'; }), 'long: clouds warns VND too weak with alternatives');
+  // Very dark base where even minimum filter overshoots
+  var dim = Calc.solveLongExposure({ baseSec: 1 / 8, targetId: 'silk', cplStops: 1.25 }, gearJson);
+  assert(dim.warnings.some(function (w) { return w.code === 'TOO_BRIGHT_FILTER'; }), 'long: dim scene says filter not needed');
+  var trails = Calc.solveLongExposure({ baseSec: 1 / 8, targetId: 'crowd', cplStops: 1.25 }, gearJson);
+  assert(trails.resultSec > 30 ? trails.warnings.some(function (w) { return w.code === 'BULB'; }) : true, 'long: >30s flags BULB');
+
+  // Checklist: every profile ends with Camera Set. Memory slot matching its number
+  Calc.CHECKLIST_PROFILES.forEach(function (p) {
+    var cl = Calc.buildCameraChecklist(p.id, { isoAutoMinSsLabel: '1/250초', videoHeadline: 'VND ND8' }, gearJson);
+    var last = cl.items[cl.items.length - 1];
+    assert(last.path.indexOf('Camera Set. Memory') !== -1 && last.value.indexOf(p.slot.slice(-1)) !== -1, 'checklist: ' + p.id + ' ends with memory slot ' + p.slot);
+  });
+  var m1 = Calc.buildCameraChecklist('movie1', {}, gearJson);
+  assert(m1.items.some(function (i) { return i.value.indexOf('S-Log3') !== -1; }) && m1.items.some(function (i) { return i.value === '1/50초'; }) && m1.items.some(function (i) { return i.value.indexOf('ISO ' + gearJson.camera.slog3_min_iso.value) !== -1; }), 'checklist: Movie 1 has S-Log3, 1/50, ISO 800 from gear.json');
+  var m3 = Calc.buildCameraChecklist('movie3', {}, gearJson);
+  assert(m3.items.some(function (i) { return i.value === '1/125초'; }) && m3.items.some(function (i) { return i.why.indexOf('Super35') !== -1; }), 'checklist: Movie 3 60p uses 1/125 and warns Super35 crop');
+  var s1 = Calc.buildCameraChecklist('still1', { isoAutoMinSsLabel: '1/500초' }, gearJson);
+  assert(s1.items.some(function (i) { return i.path.indexOf('ISO AUTO Min. SS') !== -1 && i.value === '1/500초'; }), 'checklist: Still 1 carries motion-solver ISO AUTO Min SS');
+
+  // Sun timeline: Seoul 2026-12-09 evening rows are monotonic in time and pass through golden then blue
+  var tl = Calc.sunTimeline({ lat: 37.5665, lon: 126.978, year: 2026, month: 12, day: 9, tzOffsetMin: 540, stepMin: 10 });
+  var ev = tl.evening;
+  assert(ev.length >= 6 && ev.every(function (r, i) { return i === 0 || r.minutesLocal > ev[i - 1].minutesLocal; }), 'sun timeline: evening rows ordered');
+  assert(ev.some(function (r) { return r.phase === 'golden'; }) && ev[ev.length - 1].phase === 'blue', 'sun timeline: evening passes golden and ends in blue');
+  assert(ev.every(function (r, i) { return i === 0 || r.elevationDeg < ev[i - 1].elevationDeg; }), 'sun timeline: evening elevation falls');
+  assertClose(Math.abs(((ev[0].cplAz1 - ev[0].azimuthDeg) + 360) % 360), 90, 1e-6, 'sun timeline: CPL azimuth is sun ± 90°');
+  assert(Calc.sunPhaseForElevation(10).id === 'day' && Calc.sunPhaseForElevation(3).id === 'golden' && Calc.sunPhaseForElevation(-3).id === 'blue' && Calc.sunPhaseForElevation(-8).id === 'night', 'sun phase thresholds');
+
+  // Hourly forecast picker
+  var hourly = { time: ['2026-12-20T16:00', '2026-12-20T17:00'], cloud_cover: [20, 80], weather_code: [1, 3], is_day: [1, 0] };
+  var pick = Calc.pickHourlyForecast(hourly, '2026-12-20', 17 * 60 + 12);
+  assert(pick && pick.cloudCover === 80 && pick.weatherCode === 3, 'forecast: picks the matching local hour');
+  assert(Calc.pickHourlyForecast(hourly, '2026-12-21', 600) === null, 'forecast: missing hour returns null');
+
+  // Backup round trip and rejection
+  var payload = Calc.buildBackupPayload([{ id: 'a', mode: 'video', name: '테스트' }], { setupMode: 'video' }, '2026-12-09T00:00:00Z');
+  var back = Calc.parseBackupPayload(JSON.stringify(payload));
+  assert(back.ok && back.presets.length === 1 && back.appState.setupMode === 'video', 'backup: round trip keeps presets and state');
+  assert(!Calc.parseBackupPayload('{"format":"other","presets":[]}').ok && !Calc.parseBackupPayload('not json').ok, 'backup: rejects foreign or broken files');
+
+  assert(
+    indexHtml.indexOf('id="tool-motion-drawer"') !== -1 &&
+    indexHtml.indexOf('id="tool-long-drawer"') !== -1 &&
+    indexHtml.indexOf('id="tool-checklist-drawer"') !== -1 &&
+    indexHtml.indexOf('id="tool-backup-drawer"') !== -1 &&
+    indexHtml.indexOf('id="sun-timeline-drawer"') !== -1 &&
+    indexHtml.indexOf('id="meter-snap-input" accept="image/*" capture="environment"') !== -1,
+    'v26 tool drawers and meter snapshot input wired in index.html'
   );
 })();
 

@@ -360,14 +360,16 @@
           흑백이 아닌 <strong>Sony a7C II 컬러 사진</strong> 기준으로 화면을 탭해 피부톤·하늘·암부 존과 RGB 채널 포화를 측정하고, 최적의 조리개·셔터 조합을 계산합니다.
         </p>
         <div class="meter-empty-actions">
-          <button type="button" class="primary-cta" id="btn-meter-start">실시간 컬러 카메라 켜기</button>
+          <button type="button" class="primary-cta" id="btn-meter-snap">① 한 장 찍어 기준 EV 잡기 (권장)</button>
+          <button type="button" class="secondary-btn" id="btn-meter-start">실시간 컬러 카메라 켜기</button>
           <button type="button" class="secondary-btn" id="btn-meter-photo-trigger">사진 파일로 측광 테스트</button>
         </div>
         <p class="meter-empty-note" id="meter-status-note">
-          iPhone Safari는 실시간 영상의 절대 EV를 직접 제공하지 않아, 기준 EV와 화면 내 상대 존(ΔEV)으로 정밀 계산합니다.
+          iPhone Safari는 실시간 영상의 노출값을 알려주지 않습니다. 먼저 한 장 찍으면 그 사진의 노출 정보(EXIF)로 기준 EV를 자동으로 잡고, 실시간 화면은 밝기 차이(ΔEV)만 잽니다.
         </p>
       </div>
 
+      <input type="file" id="meter-snap-input" accept="image/*" capture="environment" hidden>
       <input type="file" id="meter-photo-input" accept=".arw,.ARW,.heic,.HEIC,.heif,.HEIF,image/heic,image/heif,image/jpeg,image/png,image/webp,image/*" hidden>
 
       <div class="meter-stage" id="meter-stage" hidden>
@@ -383,6 +385,7 @@
                 <button type="button" class="meter-vf-mini-btn" id="btn-meter-zebra" aria-pressed="false">지브라</button>
                 <button type="button" class="meter-vf-mini-btn is-on" id="btn-meter-preview-toggle" aria-pressed="true">미리보기 ON</button>
                 <button type="button" class="meter-vf-mini-btn" id="btn-meter-photo-reopen" title="사진 불러오기">사진</button>
+                <button type="button" class="meter-vf-mini-btn" id="btn-meter-snap-reopen" title="한 장 찍어 기준 EV 다시 잡기">EV 기준</button>
               </div>
             </div>
 
@@ -823,6 +826,14 @@
         </div>
       </div>
 
+      <details class="clean-drawer" id="sun-timeline-drawer">
+        <summary>
+          <span>그날 시간표 (해 방향 · CPL · 골든/블루)</span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="drawer-body" id="sun-timeline-body"></div>
+      </details>
+
       <details class="clean-drawer" id="sun-more-drawer">
         <summary>
           <span>다른 도시 · 날짜 · 좌표 설정</span>
@@ -999,6 +1010,80 @@
         </div>
       </details>
 
+      <!-- v26 Tool: Subject-motion shutter (photo) -->
+      <details class="clean-drawer tool-accordion" id="tool-motion-drawer">
+        <summary>
+          <span>움직임 · 최소 셔터 (사진)</span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="drawer-body">
+          <div class="mini-answer" id="motion-result" aria-live="polite"></div>
+          <span class="fine-label tool-sub-label">무엇을 찍나요</span>
+          <div class="chip-grid cols-2 tool-grid" id="motion-subject-chips"></div>
+          <span class="fine-label tool-sub-label">초점거리</span>
+          <div class="chip-grid cols-5 tool-grid" id="motion-focal-chips">
+            <button type="button" class="chip" data-mfocal="35">35</button>
+            <button type="button" class="chip" data-mfocal="50">50</button>
+            <button type="button" class="chip" data-mfocal="70">70</button>
+            <button type="button" class="chip" data-mfocal="85">85</button>
+            <button type="button" class="chip" data-mfocal="100">100</button>
+          </div>
+          <span class="fine-label tool-sub-label">장면 밝기 · 조리개 (ISO 계산용)</span>
+          <div class="chip-grid cols-3 tool-grid" id="motion-ev-chips">
+            <button type="button" class="chip" data-mev2="15">맑음 EV15</button>
+            <button type="button" class="chip" data-mev2="13">구름 EV13</button>
+            <button type="button" class="chip" data-mev2="11">그늘 EV11</button>
+            <button type="button" class="chip" data-mev2="9">해질녘 EV9</button>
+            <button type="button" class="chip" data-mev2="7">밝은 실내 EV7</button>
+            <button type="button" class="chip" data-mev2="5">어두운 실내 EV5</button>
+          </div>
+          <div class="chip-grid cols-4 tool-grid" id="motion-ap-chips">
+            <button type="button" class="chip" data-map="2.8">f/2.8</button>
+            <button type="button" class="chip" data-map="4">f/4</button>
+            <button type="button" class="chip" data-map="5.6">f/5.6</button>
+            <button type="button" class="chip" data-map="8">f/8</button>
+          </div>
+        </div>
+      </details>
+
+      <!-- v26 Tool: VND long exposure -->
+      <details class="clean-drawer tool-accordion" id="tool-long-drawer">
+        <summary>
+          <span>장노출 계산기 (H&amp;Y VND)</span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="drawer-body">
+          <div class="mini-answer" id="long-result" aria-live="polite"></div>
+          <span class="fine-label tool-sub-label">원하는 효과</span>
+          <div class="chip-grid cols-3 tool-grid" id="long-target-chips"></div>
+          <span class="fine-label tool-sub-label">필터 없이 카메라가 잰 셔터 (같은 조리개·ISO)</span>
+          <div class="chip-grid cols-4 tool-grid" id="long-base-chips">
+            <button type="button" class="chip" data-lbase="1000">1/1000</button>
+            <button type="button" class="chip" data-lbase="500">1/500</button>
+            <button type="button" class="chip" data-lbase="250">1/250</button>
+            <button type="button" class="chip" data-lbase="125">1/125</button>
+            <button type="button" class="chip" data-lbase="60">1/60</button>
+            <button type="button" class="chip" data-lbase="30">1/30</button>
+            <button type="button" class="chip" data-lbase="15">1/15</button>
+            <button type="button" class="chip" data-lbase="8">1/8</button>
+          </div>
+        </div>
+      </details>
+
+      <!-- v26 Tool: a7C II menu checklist + MR 1·2·3 -->
+      <details class="clean-drawer tool-accordion" id="tool-checklist-drawer">
+        <summary>
+          <span>카메라 메뉴 체크리스트 · 메모리 1·2·3</span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="drawer-body">
+          <div class="chip-grid cols-3 tool-grid" id="checklist-profile-chips"></div>
+          <div class="checklist-progress" id="checklist-progress" aria-live="polite"></div>
+          <ol class="cam-checklist" id="checklist-items"></ol>
+          <p class="checklist-note">메뉴 이름은 a7C II 영문 메뉴 기준입니다. 한 번 맞춘 뒤 마지막 줄대로 메모리에 저장해 두면, 현장에서는 다이얼만 돌리면 됩니다.</p>
+        </div>
+      </details>
+
       <!-- Collapsible Power Tool 1.5: Beginner Color, LUT & +2 EV Guide -->
       <details class="clean-drawer tool-accordion" id="tool-color-guide-drawer">
         <summary>
@@ -1022,6 +1107,22 @@
           <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
         </summary>
         <div class="drawer-body" id="gear-spec-body"></div>
+      </details>
+
+      <!-- v26 Tool: Backup / restore -->
+      <details class="clean-drawer tool-accordion" id="tool-backup-drawer">
+        <summary>
+          <span>프리셋 백업 · 복원</span>
+          <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="drawer-body">
+          <p class="checklist-note">내 프리셋과 탭 설정을 파일 하나로 저장합니다. 폰을 바꾸거나 앱을 지웠다 다시 깔아도 이 파일로 되살릴 수 있어요.</p>
+          <div class="action-pair">
+            <button type="button" class="secondary-btn" id="btn-backup-export">백업 파일 저장</button>
+            <button type="button" class="secondary-btn" id="btn-backup-import">백업 불러오기</button>
+          </div>
+          <input type="file" id="backup-import-input" accept=".json,application/json" hidden>
+        </div>
       </details>
 
       <button type="button" class="secondary-btn guide-reopen-btn" id="btn-open-guide">

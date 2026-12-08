@@ -4001,6 +4001,322 @@
     return bins;
   }
 
+  /* =========================================================
+     v26 — Subject-motion shutter, VND long exposure,
+     a7C II menu checklist (MR 1·2·3) and sun timeline
+     ========================================================= */
+  var SUBJECT_MOTION_PRESETS = [
+    { id: 'still', label: '정지 풍경·건물', sec: null, note: '피사체는 안 움직이니 손떨림만 막으면 됩니다.' },
+    { id: 'portrait', label: '서 있는 인물', sec: 1 / 125, note: '말하거나 숨 쉬는 미세한 움직임까지 멈추려면 1/125초 이상.' },
+    { id: 'walking', label: '걷는 사람', sec: 1 / 250, note: '걷는 인물·여행 스냅은 1/250초 이상이 안전합니다.' },
+    { id: 'kids', label: '아이·반려동물·뛰는 사람', sec: 1 / 500, note: '갑자기 움직이는 피사체는 1/500초 이상 + AF-C + 연속 촬영.' },
+    { id: 'fast', label: '자전거·차량·스포츠', sec: 1 / 1000, note: '빠른 동체는 1/1000초 이상. 그래도 흐리면 1/2000초.' },
+    { id: 'water_freeze', label: '파도·물방울 멈추기', sec: 1 / 1000, note: '튀는 물방울을 얼리려면 1/1000초 이상.' },
+    { id: 'panning', label: '패닝 (배경 흐르게)', sec: 1 / 60, panning: true, note: '피사체를 따라가며 1/30~1/60초. S(셔터 우선) 모드로 찍으세요.' }
+  ];
+
+  // Practical IBIS credit for a 33MP body: Sony quotes more, but 2 stops keeps a safety margin (추정).
+  var IBIS_PRACTICAL_STOPS = 2;
+
+  function shutterSecSteps(gear) {
+    return getShutterStepsForMode('photo_mech', gear).map(function (s) { return s.sec; });
+  }
+
+  function solveMotionShutter(opts, gear) {
+    var g = getGear(gear);
+    var o = opts || {};
+    var preset = SUBJECT_MOTION_PRESETS.filter(function (p) { return p.id === o.subjectId; })[0] || SUBJECT_MOTION_PRESETS[1];
+    var focal = Math.max(g.lens.focal_mm[0], Math.min(g.lens.focal_mm[1], Number(o.focalMm) || g.lens.focal_mm[0]));
+    var ibisOn = o.ibis !== false;
+    var handheldBase = 1 / focal;
+    var handheldSec = ibisOn ? handheldBase * Math.pow(2, IBIS_PRACTICAL_STOPS) : handheldBase;
+    var warnings = [];
+    var requiredSec;
+    if (preset.panning) {
+      requiredSec = preset.sec;
+    } else if (preset.sec === null) {
+      requiredSec = handheldSec;
+    } else {
+      requiredSec = Math.min(preset.sec, handheldSec);
+    }
+    var steps = shutterSecSteps(g);
+    var snapped = snapToStep(requiredSec, steps, 'floor') || steps[0];
+    var limitedBy = preset.panning ? 'panning' : (preset.sec !== null && preset.sec <= handheldSec ? 'subject' : 'handheld');
+
+    var aperture = Number(o.aperture) > 0 ? Number(o.aperture) : g.lens.aperture.max;
+    aperture = Math.max(g.lens.aperture.max, Math.min(g.lens.aperture.min, aperture));
+    var iso = null;
+    var isoRaw = null;
+    if (typeof o.ev === 'number' && isFinite(o.ev)) {
+      isoRaw = 100 * (aperture * aperture) / (snapped * Math.pow(2, o.ev));
+      var isoSteps = getIsoStepsForMode('photo', g).filter(function (v) { return v >= g.camera.iso_photo.native[0]; });
+      iso = snapToStep(isoRaw, isoSteps, 'ceil');
+      if (iso === null) {
+        iso = isoSteps[isoSteps.length - 1];
+        warnings.push({ level: 'error', code: 'ISO_OVER_MAX', message: '이 밝기에선 ISO 최대값으로도 모자랍니다. 셔터를 늦추거나 삼각대·밝은 곳을 찾으세요.' });
+      } else if (iso > 12800) {
+        warnings.push({ level: 'warn', code: 'ISO_NOISE', message: 'ISO ' + iso + ' — 노이즈가 눈에 띕니다. 움직임이 허락하면 셔터를 한 단계 늦추세요.' });
+      }
+      if (isoRaw < g.camera.iso_photo.native[0] * 0.79) {
+        var spare = log2(g.camera.iso_photo.native[0] / isoRaw);
+        warnings.push({ level: 'info', code: 'LIGHT_SPARE', message: '빛이 ' + fmtStops(spare) + '스톱 남습니다. 셔터를 더 빠르게 하거나 조리개를 조여도 됩니다.' });
+      }
+    }
+    var label = formatShutter(snapped);
+    var headline = preset.panning
+      ? ('S 모드 · ' + label + ' 전후 (1/30~1/60초)')
+      : ('셔터 ' + label + ' 이상');
+    var why = preset.panning
+      ? preset.note
+      : (limitedBy === 'handheld'
+        ? (focal + 'mm 손떨림 한계(IBIS 약 ' + IBIS_PRACTICAL_STOPS + '스톱 반영, 추정)가 더 엄격합니다. ' + preset.note)
+        : preset.note);
+    return {
+      preset: preset,
+      focalMm: focal,
+      handheldSec: handheldSec,
+      requiredSec: requiredSec,
+      shutterSec: snapped,
+      shutterLabel: label,
+      isoAutoMinSsLabel: preset.panning ? null : label,
+      limitedBy: limitedBy,
+      aperture: aperture,
+      iso: iso,
+      isoRaw: isoRaw,
+      headline: headline,
+      why: why,
+      menuPath: 'MENU → 노출/색상(Exposure/Color) → 노출(Exposure) → ISO AUTO Min. SS',
+      warnings: warnings
+    };
+  }
+
+  var LONG_EXPOSURE_TARGETS = [
+    { id: 'silk', label: '폭포·계곡 실크', minSec: 0.5, maxSec: 2 },
+    { id: 'waves', label: '파도 부드럽게', minSec: 1, maxSec: 4 },
+    { id: 'trails', label: '차량 불빛 궤적', minSec: 4, maxSec: 15 },
+    { id: 'clouds', label: '구름 흐름', minSec: 15, maxSec: 60 },
+    { id: 'glass', label: '바다 유리처럼', minSec: 15, maxSec: 60 },
+    { id: 'crowd', label: '인파 지우기', minSec: 30, maxSec: 120 }
+  ];
+
+  function solveLongExposure(opts, gear) {
+    var g = getGear(gear);
+    var o = opts || {};
+    var f = g.filter;
+    var vndMin = log2(f.vnd_factor[0]);
+    var vndMax = log2(f.vnd_factor[1]);
+    var cpl = (typeof o.cplStops === 'number' && o.cplStops >= 0) ? o.cplStops : f.cpl_stops.default;
+    var baseSec = Number(o.baseSec) > 0 ? Number(o.baseSec) : 1 / 125;
+    var target = LONG_EXPOSURE_TARGETS.filter(function (t) { return t.id === o.targetId; })[0] || LONG_EXPOSURE_TARGETS[0];
+    var warnings = [];
+
+    var neededStops = log2(target.minSec / baseSec);
+    var maxTotal = vndMax + cpl;
+    var minTotal = vndMin + cpl;
+    var dialStops;
+    var shortfall = 0;
+    if (neededStops <= minTotal) {
+      dialStops = vndMin;
+    } else if (neededStops <= maxTotal) {
+      dialStops = neededStops - cpl;
+    } else {
+      dialStops = vndMax;
+      shortfall = neededStops - maxTotal;
+    }
+    var totalStops = dialStops + cpl;
+    var resultSec = baseSec * Math.pow(2, totalStops);
+    var dialFactor = Math.pow(2, dialStops);
+    var dialLabel = 'ND' + (dialFactor < 10 ? dialFactor.toFixed(1).replace(/\.0$/, '') : Math.round(dialFactor));
+
+    var alternatives = [];
+    if (shortfall > 0.05) {
+      warnings.push({ level: 'warn', code: 'VND_TOO_WEAK', message: 'VND 최대(ND32)+CPL로도 ' + fmtStops(shortfall) + '스톱 모자랍니다. 지금은 ' + formatShutter(resultSec) + '까지만 늘어납니다.' });
+      alternatives.push('조리개를 ' + fmtStops(Math.min(shortfall, 4)) + '스톱 더 조이기 (f/11 이후는 회절로 약간 무름)');
+      alternatives.push('ISO 100 → 50(확장, 다이내믹 레인지 약간 손해)으로 1스톱 확보');
+      alternatives.push('더 어두운 시간(해질녘·흐린 날)에 찍거나, 여러 장 찍어 평균 합성');
+      if (shortfall > 5) alternatives.push('고정 ND1000(10스톱) 같은 강한 ND가 있어야 하는 조건입니다');
+    } else if (neededStops < minTotal - 0.3) {
+      warnings.push({ level: 'info', code: 'TOO_BRIGHT_FILTER', message: '필터를 끼우면 최소 ' + fmtStops(minTotal) + '스톱이 깎여 목표보다 길어집니다. 필터 없이 셔터만 늦춰도 됩니다.' });
+    }
+    if (dialStops > vndMax - 0.6) {
+      warnings.push({ level: 'info', code: 'VND_X', message: 'VND 최대 근처는 ' + g.lens.focal_mm[0] + 'mm에서 X자 얼룩이 생길 수 있어 화면을 확인하세요.' });
+    }
+    if (resultSec > 30) {
+      warnings.push({ level: 'info', code: 'BULB', message: '30초를 넘으면 BULB 모드 + 리모컨(또는 앱)으로 시간을 재야 합니다.' });
+    }
+    if (resultSec >= 1) {
+      warnings.push({ level: 'info', code: 'LENR', message: '장노출 NR이 켜져 있으면 촬영 후 같은 시간만큼 기다립니다.' });
+    }
+    return {
+      target: target,
+      baseSec: baseSec,
+      neededStops: neededStops,
+      dialStops: dialStops,
+      dialLabel: dialLabel,
+      cplStops: cpl,
+      totalStops: totalStops,
+      resultSec: resultSec,
+      resultLabel: formatShutter(resultSec),
+      inTarget: resultSec >= target.minSec * 0.9 && resultSec <= target.maxSec * 1.1,
+      shortfallStops: shortfall,
+      alternatives: alternatives,
+      headline: 'VND ' + dialLabel + ' (' + fmtStops(dialStops) + '스톱) → ' + formatShutter(resultSec),
+      why: '필터 없이 ' + formatShutter(baseSec) + ' → 목표 ' + formatShutter(target.minSec) + '~' + formatShutter(target.maxSec) + '. CPL ' + fmtStops(cpl) + '스톱(확인 필요) 포함. 삼각대 필수, 손떨림 보정은 끄세요.',
+      warnings: warnings
+    };
+  }
+
+  var MENU_PATHS = {
+    picture_profile: 'MENU → 노출/색상 → 컬러/톤 → Picture Profile',
+    creative_look: 'MENU → 노출/색상 → 컬러/톤 → Creative Look',
+    zebra: 'MENU → 노출/색상 → Zebra Display → Zebra Display / Zebra Level',
+    iso_auto_min_ss: 'MENU → 노출/색상 → 노출 → ISO AUTO Min. SS',
+    auto_slow: 'MENU → 노출/색상 → 노출 → Auto Slow Shutter',
+    focus_area: 'MENU → 포커스 → Focus Area → Focus Area',
+    subject_recog: 'MENU → 포커스 → Subject Recognition → Subject Recog in AF · Recognition Target',
+    shutter_type: 'MENU → 촬영 → Shutter/Silent → Shutter Type',
+    steadyshot: 'MENU → 촬영 → Image Stabilization → SteadyShot',
+    file_format: 'MENU → 촬영 → Image Quality/Rec → File Format',
+    movie_settings: 'MENU → 촬영 → Image Quality/Rec → Movie Settings (Rec Frame Rate)',
+    memory: 'MENU → 촬영 → Shooting Mode → Camera Set. Memory'
+  };
+
+  var CHECKLIST_PROFILES = [
+    { id: 'still1', slot: 'Still 1', dial: '사진', label: '인물 자연광' },
+    { id: 'still2', slot: 'Still 2', dial: '사진', label: '풍경·여행' },
+    { id: 'still3', slot: 'Still 3', dial: '사진', label: '움직이는 피사체' },
+    { id: 'movie1', slot: 'Movie 1', dial: '영상', label: 'S-Log3 24p' },
+    { id: 'movie2', slot: 'Movie 2', dial: '영상', label: 'S-Cinetone 24p' },
+    { id: 'movie3', slot: 'Movie 3', dial: '영상', label: 'S-Log3 60p 슬로' }
+  ];
+
+  function buildCameraChecklist(profileId, ctx, gear) {
+    var g = getGear(gear);
+    var c = ctx || {};
+    var prof = CHECKLIST_PROFILES.filter(function (p) { return p.id === profileId; })[0] || CHECKLIST_PROFILES[0];
+    var slog3Iso = g.camera.slog3_min_iso.value;
+    var minSs = c.isoAutoMinSsLabel || '1/250초';
+    var items = [];
+    function add(key, label, value, why) { items.push({ path: MENU_PATHS[key] || key, label: label, value: value, why: why || '' }); }
+
+    if (prof.dial === '사진') {
+      items.push({ path: '상단 Still/Movie/S&Q 다이얼', label: '촬영 종류', value: '사진(Still)', why: '사진·영상 메모리는 따로 저장됩니다.' });
+      add('file_format', '파일 형식', 'RAW + JPEG', 'RAW로 하늘·암부를 살리고 JPEG는 바로 공유.');
+      if (prof.id === 'still1') {
+        items.push({ path: '모드 다이얼', label: '노출 모드', value: 'A (조리개 우선) · f/2.8', why: '배경 흐림 최대. 노출은 얼굴 기준.' });
+        add('iso_auto_min_ss', 'ISO AUTO 최저 셔터', minSs, '인물 미세 움직임 방지 (움직임 셔터 계산값).');
+        add('subject_recog', '피사체 인식', '켬 · 사람(Human)', '눈 AF로 f/2.8 얕은 심도에서도 초점 유지.');
+        add('focus_area', '초점 영역', 'Wide 또는 Zone', '인식 AF가 얼굴을 찾도록 넓게.');
+        add('creative_look', 'Creative Look', c.creativeLook || 'ST 또는 FL', '사진 코치 추천값이 있으면 그걸로.');
+      } else if (prof.id === 'still2') {
+        items.push({ path: '모드 다이얼', label: '노출 모드', value: 'A · f/8 · ISO 100', why: '풍경 화질 최적 (f/11 넘으면 회절).' });
+        add('focus_area', '초점 영역', 'Spot 또는 MF', '둘다 선명 탭의 초점 거리에 맞추기.');
+        items.push({ path: 'H&Y 필터 링', label: 'CPL', value: '해와 90° 방향으로 돌리기', why: '태양 탭 나침반에서 방향 확인.' });
+        add('steadyshot', '손떨림 보정', '삼각대면 끔 · 손이면 켬', '삼각대에서 켜 두면 오히려 흔들릴 수 있음.');
+      } else {
+        items.push({ path: '모드 다이얼', label: '노출 모드', value: 'M + ISO AUTO 또는 S', why: '셔터를 고정하고 밝기는 ISO가 맞춤.' });
+        add('iso_auto_min_ss', 'ISO AUTO 최저 셔터', minSs, '움직임 셔터 계산값.');
+        items.push({ path: '초점 모드 / 드라이브', label: 'AF · 연사', value: 'AF-C · 연속 촬영 Hi', why: '움직임은 여러 장 중 고르는 게 확실.' });
+        add('subject_recog', '피사체 인식', '켬 · 사람 또는 동물', '아이·반려동물 눈 추적.');
+        add('shutter_type', '셔터 방식', 'Auto (기계식 우선)', '전자 셔터는 빠른 동체에서 왜곡(롤링) 가능.');
+      }
+    } else {
+      var isCine = prof.id === 'movie2';
+      var fps = prof.id === 'movie3' ? 60 : 24;
+      var shutter = fps === 60 ? '1/125초' : '1/50초';
+      items.push({ path: '상단 Still/Movie/S&Q 다이얼', label: '촬영 종류', value: '영상(Movie)', why: '' });
+      add('movie_settings', '프레임 레이트', fps + 'p', fps === 60 ? '4K 60p는 Super35(1.5배) 크롭 → 35mm가 약 52mm 화각.' : '7K 오버샘플 풀폭 4K.');
+      items.push({ path: '모드 다이얼 M', label: '셔터 (180° 규칙)', value: shutter, why: fps === 24 ? 'a7C II는 1/48이 없어 1/50.' : '프레임의 2배.' });
+      add('auto_slow', 'Auto Slow Shutter', '끔', '어두워져도 셔터가 멋대로 늦어지지 않게.');
+      add('picture_profile', '픽처 프로파일', isCine ? 'PP11 · S-Cinetone' : 'PP9 · S-Log3 / S-Gamut3.Cine', isCine ? '색보정 없이 바로 쓰는 룩.' : 'LUT·색보정용. (PP8은 S-Gamut3)');
+      items.push({ path: '모드 다이얼 M · ISO', label: 'ISO', value: isCine ? 'ISO 100부터' : ('ISO ' + slog3Iso + '부터'), why: isCine ? '' : 'S-Log3 최소 ISO (확인 필요).' });
+      add('zebra', '지브라', isCine ? '켬 · 100+ (하늘) / 70 (피부)' : '켬 · 94+ (하늘 경고)', isCine ? '' : '피부는 +1~+1.7 EV 밝게 (ETTR).');
+      if (c.videoHeadline) items.push({ path: 'H&Y VND 다이얼', label: 'ND (지금 세팅 탭 값)', value: c.videoHeadline, why: '세팅 탭에서 계산한 현재 장면 기준.' });
+      add('steadyshot', '손떨림 보정', '걸으면 Active · 서 있으면 Standard', 'Active는 화각이 약간 좁아짐.');
+      add('subject_recog', '피사체 인식', '켬 · 사람', '인터뷰·브이로그 얼굴 추적.');
+    }
+    items.push({ path: MENU_PATHS.memory, label: '메모리 저장', value: '번호 ' + prof.slot.slice(-1) + '에 등록', why: '다이얼을 ' + prof.dial + '에 두고 모드 다이얼 ' + prof.slot.slice(-1) + '로 불러옵니다. 카드 M1~M4는 메모리 카드가 있어야 함.' });
+    return { profile: prof, items: items };
+  }
+
+  function sunPhaseForElevation(elev) {
+    if (elev < -6) return { id: 'night', label: '밤' };
+    if (elev < -0.833) return { id: 'blue', label: '블루' };
+    if (elev < 6) return { id: 'golden', label: '골든' };
+    return { id: 'day', label: '낮' };
+  }
+
+  function sunTimeline(opts) {
+    var o = opts || {};
+    var step = o.stepMin > 0 ? o.stepMin : 10;
+    var ev = solarEventsForDate(o);
+    function windowRows(startMin, endMin) {
+      var rows = [];
+      if (startMin === null || endMin === null || !isFinite(startMin) || !isFinite(endMin)) return rows;
+      var t0 = Math.ceil(startMin / step) * step;
+      for (var t = t0; t <= endMin && rows.length < 40; t += step) {
+        var pos = solarPosition({ lat: o.lat, lon: o.lon, year: o.year, month: o.month, day: o.day, minutesLocal: t, tzOffsetMin: o.tzOffsetMin });
+        var ph = sunPhaseForElevation(pos.elevationDeg);
+        rows.push({
+          minutesLocal: t,
+          timeLabel: formatMinutesHHMM(t),
+          azimuthDeg: pos.azimuthDeg,
+          elevationDeg: pos.elevationDeg,
+          compassKo: pos.compassKo,
+          phase: ph.id,
+          phaseLabel: ph.label,
+          cplAz1: normDeg(pos.azimuthDeg + 90),
+          cplAz2: normDeg(pos.azimuthDeg - 90)
+        });
+      }
+      return rows;
+    }
+    var morningEnd = ev.goldenMorningEndMin !== null ? ev.goldenMorningEndMin + 20 : null;
+    var eveningStart = ev.goldenEveningStartMin !== null ? ev.goldenEveningStartMin - 20 : null;
+    return {
+      events: ev,
+      morning: windowRows(ev.blueMorningStartMin, morningEnd),
+      evening: windowRows(eveningStart, ev.blueEveningEndMin)
+    };
+  }
+
+  function pickHourlyForecast(hourly, dateStr, minutesLocal) {
+    if (!hourly || !hourly.time || !hourly.time.length) return null;
+    var hh = Math.floor(((minutesLocal % 1440) + 1440) % 1440 / 60);
+    var key = dateStr + 'T' + (hh < 10 ? '0' : '') + hh + ':00';
+    var idx = hourly.time.indexOf(key);
+    if (idx < 0) return null;
+    return {
+      time: key,
+      cloudCover: hourly.cloud_cover ? hourly.cloud_cover[idx] : null,
+      weatherCode: hourly.weather_code ? hourly.weather_code[idx] : null,
+      isDay: hourly.is_day ? hourly.is_day[idx] : 1
+    };
+  }
+
+  var BACKUP_FORMAT = 'my-camtool-backup';
+
+  function buildBackupPayload(presets, appState, nowIso) {
+    return {
+      format: BACKUP_FORMAT,
+      version: 1,
+      exportedAt: nowIso || '',
+      presets: Array.isArray(presets) ? presets.slice(0, 6) : [],
+      appState: (appState && typeof appState === 'object') ? appState : null
+    };
+  }
+
+  function parseBackupPayload(text) {
+    var data;
+    try { data = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { return { ok: false, error: 'JSON 형식이 아닙니다.' }; }
+    if (!data || data.format !== BACKUP_FORMAT) return { ok: false, error: '카메라 도우미 백업 파일이 아닙니다.' };
+    if (!Array.isArray(data.presets)) return { ok: false, error: '프리셋 목록이 없습니다.' };
+    var presets = data.presets.filter(function (p) {
+      return p && typeof p === 'object' && typeof p.mode === 'string';
+    }).slice(0, 6);
+    return { ok: true, presets: presets, appState: (data.appState && typeof data.appState === 'object') ? data.appState : null };
+  }
+
   return {
     DEFAULT_GEAR: DEFAULT_GEAR,
     APERTURE_STOPS_THIRD: APERTURE_STOPS_THIRD,
@@ -4072,6 +4388,19 @@
     buildSceneWeatherGuidance: buildSceneWeatherGuidance,
     effectiveTzOffsetMin: effectiveTzOffsetMin,
     mapWeatherToPreset: mapWeatherToPreset,
-    computeHistogram16: computeHistogram16
+    computeHistogram16: computeHistogram16,
+    SUBJECT_MOTION_PRESETS: SUBJECT_MOTION_PRESETS,
+    IBIS_PRACTICAL_STOPS: IBIS_PRACTICAL_STOPS,
+    solveMotionShutter: solveMotionShutter,
+    LONG_EXPOSURE_TARGETS: LONG_EXPOSURE_TARGETS,
+    solveLongExposure: solveLongExposure,
+    MENU_PATHS: MENU_PATHS,
+    CHECKLIST_PROFILES: CHECKLIST_PROFILES,
+    buildCameraChecklist: buildCameraChecklist,
+    sunPhaseForElevation: sunPhaseForElevation,
+    sunTimeline: sunTimeline,
+    pickHourlyForecast: pickHourlyForecast,
+    buildBackupPayload: buildBackupPayload,
+    parseBackupPayload: parseBackupPayload
   };
 });
