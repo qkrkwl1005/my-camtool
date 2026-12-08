@@ -3393,7 +3393,8 @@
       var simTxt = $('meter-sim-result');
       if (simTxt && simRes) {
         simTxt.textContent = (sim.on ? '미리보기 = ' : '이 세팅으로 찍으면 ') + simRes.label +
-          ((m.anchorSource || 'preset') === 'preset' ? ' · 기준 EV가 추정값이라 실제와 다를 수 있어요' : '');
+          ((m.anchorSource || 'preset') === 'preset' ? ' · 기준 EV가 추정값이라 실제와 다를 수 있어요' : '') +
+          (Math.abs(simRes.offsetStops + phoneTrim) > 2 ? ' · ±2스톱을 넘으면 폰 화면으로는 정확히 못 보여줘요 (폰 영상은 이미 8비트로 압축돼 있어 하이라이트 복원·암부 표현 한계)' : '');
         simTxt.classList.toggle('is-alert', Math.abs(simRes.offsetStops) >= 1.5);
       }
     }
