@@ -1813,6 +1813,9 @@ assert(
   var f = 50, N = 2.8, c = 0.03, S = 1500, H = f * f / (N * c) + f;
   var dof = (S * (H - f) / (H - S) - S * (H - f) / (H + S - 2 * f)) / 1000;
   assert(Math.abs(dof - 0.15) < 0.01, 'tips: 50mm f/2.8 at 1.5 m DOF ≈ 15 cm');
+  assert(card.indexOf('다이나믹 레인지') !== -1 && card.indexOf('14~15스톱') !== -1, 'tips: dynamic range explained');
+  var d = function (fl, n, m) { return Calc.depthOfField(fl, n, m).totalM; };
+  assert(Math.abs(d(35, 8, 3) - 5.3) < 0.1 && Math.abs(d(100, 8, 3) - 0.42) < 0.01 && Math.abs(d(35, 2.8, 1.5) - 0.30) < 0.02, 'tips: DOF table matches Calc.depthOfField');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
