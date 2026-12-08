@@ -1696,6 +1696,19 @@ assert(
   assert(ladder.selectedCombo.snappedShutter && Math.abs(ladder.selectedCombo.snappedShutter.sec - 2) < 0.01, 'calibrated EV 2 at f/8 ISO 800 gives 2" like the camera');
 })();
 
+// 33. v28 — camera exposure simulation
+(function () {
+  // User's real case: calibrated scene EV 2, camera set to the old app values f/8 1/40 ISO 8000 → ~3.3 stops dark
+  var simDark = Calc.simulateCameraExposure({ targetEv100: 2, fNumber: 8, shutterSec: 1 / 40, iso: 8000, ndStops: 0 });
+  assertClose(simDark.offsetStops, 2 - Calc.ev100(8, 1 / 40, 8000, 0), 1e-9, 'sim: offset = scene EV − settings EV');
+  assert(simDark.offsetStops < -3 && simDark.brightness < 0.4 && (simDark.label.indexOf('어두') !== -1 || simDark.label.indexOf('검정') !== -1), 'sim: old app values preview as very dark');
+  var simOk = Calc.simulateCameraExposure({ targetEv100: 2, fNumber: 8, shutterSec: 2, iso: 800, ndStops: 0 });
+  assert(Math.abs(simOk.offsetStops) < 0.01 && simOk.label.indexOf('적정') !== -1 && Math.abs(simOk.brightness - 1) < 1e-9, 'sim: matching camera settings preview unchanged');
+  var simBright = Calc.simulateCameraExposure({ targetEv100: 12, fNumber: 2.8, shutterSec: 1 / 30, iso: 800, ndStops: 0 });
+  assert(simBright.offsetStops > 1.5 && simBright.brightness > 1 && simBright.label.indexOf('날아감') !== -1, 'sim: overexposure previews brighter');
+  assert(indexHtml.indexOf('id="meter-sim"') !== -1 && indexHtml.indexOf('id="btn-meter-sim-from-rec"') !== -1, 'sim: UI present');
+})();
+
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
 if (failed > 0) {
   process.exit(1);

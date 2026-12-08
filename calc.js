@@ -4545,6 +4545,26 @@
     return { ok: true, presets: presets, appState: (data.appState && typeof data.appState === 'object') ? data.appState : null };
   }
 
+  // Preview what the camera would record with the user's own settings. The phone feed is
+  // auto-exposed to "correct", so we shift it by (correct EV - settings EV) stops.
+  function simulateCameraExposure(opts) {
+    var o = opts || {};
+    var settingsEv = ev100(o.fNumber, o.shutterSec, o.iso, o.ndStops || 0);
+    if (!isFinite(settingsEv) || !isFinite(o.targetEv100)) return null;
+    var offset = o.targetEv100 - settingsEv;
+    var clamped = Math.max(-8, Math.min(4, offset));
+    // CSS brightness works on gamma-encoded pixels; ~2.2 gamma maps stops to a visible factor
+    var factor = Math.pow(2, clamped / 2.2);
+    var label;
+    if (offset <= -4) label = '거의 검정 (' + fmtStops(offset) + '스톱)';
+    else if (offset <= -1.5) label = '많이 어두움 (' + fmtStops(offset) + '스톱)';
+    else if (offset < -0.4) label = '약간 어두움 (' + fmtStops(offset) + '스톱)';
+    else if (offset <= 0.4) label = '적정 노출 (' + (offset >= 0 ? '+' : '') + fmtStops(offset) + '스톱)';
+    else if (offset < 1.5) label = '약간 밝음 (+' + fmtStops(offset) + '스톱)';
+    else label = '하얗게 날아감 (+' + fmtStops(offset) + '스톱)';
+    return { settingsEv: settingsEv, offsetStops: offset, brightness: factor, cssFilter: 'brightness(' + factor.toFixed(3) + ')', label: label };
+  }
+
   return {
     DEFAULT_GEAR: DEFAULT_GEAR,
     APERTURE_STOPS_THIRD: APERTURE_STOPS_THIRD,
@@ -4621,6 +4641,7 @@
     IBIS_PRACTICAL_STOPS: IBIS_PRACTICAL_STOPS,
     solveMotionShutter: solveMotionShutter,
     meterShutterFloor: meterShutterFloor,
+    simulateCameraExposure: simulateCameraExposure,
     LONG_EXPOSURE_TARGETS: LONG_EXPOSURE_TARGETS,
     solveLongExposure: solveLongExposure,
     MENU_PATHS: MENU_PATHS,

@@ -421,6 +421,23 @@
 
           <div class="meter-combo-strip" id="meter-combo-strip" aria-label="조리개별 셔터 조합"></div>
 
+          <div class="meter-sim glass-card" id="meter-sim">
+            <div class="meter-sim-head">
+              <span class="meter-group-label">카메라 화면 시뮬레이션 (내 세팅으로 찍으면?)</span>
+              <button type="button" class="chip" id="btn-meter-sim" aria-pressed="false">끔</button>
+            </div>
+            <div class="meter-calib-row">
+              <select id="meter-sim-f" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+              <button type="button" class="picker-trigger" data-picker-for="meter-sim-f" data-picker-title="카메라 조리개" data-picker-layout="grid"><span class="picker-val">f/8</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+              <select id="meter-sim-ss" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+              <button type="button" class="picker-trigger" data-picker-for="meter-sim-ss" data-picker-title="카메라 셔터" data-picker-layout="grid"><span class="picker-val">1/60</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+              <select id="meter-sim-iso" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+              <button type="button" class="picker-trigger" data-picker-for="meter-sim-iso" data-picker-title="카메라 ISO" data-picker-layout="grid"><span class="picker-val">ISO 800</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+            </div>
+            <div class="meter-sim-result" id="meter-sim-result">켜면 미리보기가 카메라에서 찍힐 밝기로 바뀝니다. 먼저 기준 EV를 카메라 값으로 보정해야 정확해요.</div>
+            <button type="button" class="secondary-btn" id="btn-meter-sim-from-rec">추천값을 내 세팅에 넣기</button>
+          </div>
+
           <div class="meter-ab-bar" id="meter-ab-bar" hidden>
             <div class="meter-ab-text" id="meter-ab-text">A↔B 명암차 0.0스톱</div>
             <div class="meter-ab-actions">

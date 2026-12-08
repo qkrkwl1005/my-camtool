@@ -65,6 +65,7 @@
         targetZone: 5.0,
         anchorEv: 15.0,
         anchorSource: 'preset',
+        sim: { on: false, f: 8, ss: 1 / 60, iso: 800 },
         iso: 100,
         shutterMode: 'photo_mech',
         ndStops: 0,
@@ -168,6 +169,8 @@
   var meterTimerTarget = 0;
   var lastSunWeather = null;
   var checklistTicks = {};
+  var lastMeterRecommendation = null;
+  var lastSimPickerKey = '';
   var wakeLockSentinel = null;
 
   function requestWakeLock() {
@@ -217,7 +220,8 @@
           ndStops: state.meter.ndStops,
           purpose: state.meter.purpose,
           tripod: !!state.meter.tripod,
-          anchorSource: state.meter.anchorSource || 'preset'
+          anchorSource: state.meter.anchorSource || 'preset',
+          sim: state.meter.sim
         }
       }));
     } catch (e) {}
@@ -2214,11 +2218,21 @@
         return '<option value="' + v + '"' + (v === 8 ? ' selected' : '') + '>f/' + v + '</option>';
       }).join('');
     }
+    var simF = $('meter-sim-f');
+    if (simF && calF) simF.innerHTML = calF.innerHTML;
+    var simIso = $('meter-sim-iso');
+    if (simIso) {
+      simIso.innerHTML = Calc.getIsoStepsForMode('photo', GEAR).map(function (v) {
+        return '<option value="' + v + '">ISO ' + v + '</option>';
+      }).join('');
+    }
     var calSs = $('meter-cal-ss');
     if (calSs) {
       calSs.innerHTML = Calc.getShutterStepsForMode('photo_elec', GEAR).slice().reverse().map(function (st) {
         return '<option value="' + st.sec + '"' + (Math.abs(st.sec - 1 / 60) < 1e-6 ? ' selected' : '') + '>' + st.label + '</option>';
       }).join('');
+      var simSs = $('meter-sim-ss');
+      if (simSs) simSs.innerHTML = calSs.innerHTML;
     }
     // Dynamic aperture chips for Tab C (reads GEAR.lens)
     var apChips = $('c-aperture-chips');
@@ -3279,6 +3293,39 @@
     var videoEl = $('meter-video');
     var freezeEl = $('meter-freeze-canvas');
     var activeFilter = m.previewOn ? preview.cssFilter : 'none';
+    var simBox = $('meter-sim');
+    var sim = m.sim || { on: false };
+    var simRes = Calc.simulateCameraExposure({ targetEv100: opt.ladder.targetEv100, fNumber: sim.f, shutterSec: sim.ss, iso: sim.iso, ndStops: m.ndStops });
+    if (sim.on && simRes) activeFilter = simRes.cssFilter;
+    if (simBox) {
+      var simBtn = $('btn-meter-sim');
+      if (simBtn) {
+        simBtn.textContent = sim.on ? '켜짐' : '끔';
+        simBtn.classList.toggle('active', !!sim.on);
+        simBtn.setAttribute('aria-pressed', sim.on ? 'true' : 'false');
+      }
+      syncInputValue($('meter-sim-f'), sim.f);
+      syncInputValue($('meter-sim-iso'), sim.iso);
+      var ssSel = $('meter-sim-ss');
+      if (ssSel) {
+        var bestOpt = null;
+        Array.prototype.forEach.call(ssSel.options, function (op) {
+          if (!bestOpt || Math.abs(Math.log(Number(op.value) / sim.ss)) < Math.abs(Math.log(Number(bestOpt.value) / sim.ss))) bestOpt = op;
+        });
+        if (bestOpt) ssSel.value = bestOpt.value;
+      }
+      var simKey = sim.f + '|' + sim.ss + '|' + sim.iso;
+      if (simKey !== lastSimPickerKey) {
+        lastSimPickerKey = simKey;
+        syncPickerTriggers();
+      }
+      var simTxt = $('meter-sim-result');
+      if (simTxt && simRes) {
+        simTxt.textContent = (sim.on ? '미리보기 = ' : '이 세팅으로 찍으면 ') + simRes.label +
+          ((m.anchorSource || 'preset') === 'preset' ? ' · 기준 EV가 추정값이라 실제와 다를 수 있어요' : '');
+        simTxt.classList.toggle('is-alert', Math.abs(simRes.offsetStops) >= 1.5);
+      }
+    }
     var zoom = getMeterFocalZoom();
     var zoomTf = zoom > 1.01 ? ('scale(' + zoom.toFixed(3) + ')') : 'none';
     if (videoEl) {
@@ -3309,6 +3356,7 @@
     }
 
     var sel = opt.ladder.selectedCombo;
+    if (sel.snappedShutter) lastMeterRecommendation = { f: sel.fNumber, ss: sel.snappedShutter.sec, iso: opt.ladder.iso, label: sel.shutterLabel };
     var readout = $('meter-readout');
     if (readout) {
       readout.classList.toggle('is-warn', opt.status === 'warn');
@@ -3822,6 +3870,34 @@
         showToast(p.label + ' 적용: ' + p.note);
       });
     }
+
+    var simToggle = $('btn-meter-sim');
+    if (simToggle) simToggle.addEventListener('click', function () {
+      state.meter.sim = state.meter.sim || { on: false, f: 8, ss: 1 / 60, iso: 800 };
+      state.meter.sim.on = !state.meter.sim.on;
+      saveAppState();
+      renderMeterView();
+    });
+    [['meter-sim-f', 'f'], ['meter-sim-ss', 'ss'], ['meter-sim-iso', 'iso']].forEach(function (pair) {
+      var el = $(pair[0]);
+      if (el) el.addEventListener('change', function () {
+        state.meter.sim = state.meter.sim || { on: false, f: 8, ss: 1 / 60, iso: 800 };
+        state.meter.sim[pair[1]] = Number(el.value);
+        saveAppState();
+        syncPickerTriggers();
+        renderMeterView();
+      });
+    });
+    var simFromRec = $('btn-meter-sim-from-rec');
+    if (simFromRec) simFromRec.addEventListener('click', function () {
+      var r = lastMeterRecommendation;
+      if (!r) return;
+      state.meter.sim = { on: true, f: r.f, ss: r.ss, iso: r.iso };
+      saveAppState();
+      syncPickerTriggers();
+      renderMeterView();
+      showToast('추천값(f/' + r.f + ' · ' + r.label + ' · ISO ' + r.iso + ')으로 미리보기');
+    });
 
     var anchorFix = $('btn-meter-anchor-fix');
     if (anchorFix) anchorFix.addEventListener('click', openMeterAnchorDrawer);

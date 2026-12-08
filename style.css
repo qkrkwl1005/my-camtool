@@ -2526,3 +2526,10 @@ html.is-outdoor .meter-act-btn {
 .meter-anchor-warn[hidden] { display: none; }
 .meter-anchor-warn span { flex: 1; }
 .meter-anchor-warn .chip { flex: 0 0 auto; min-height: 36px; font-size: 12px; padding: 0 10px; }
+
+/* v28: camera exposure simulation */
+.meter-sim { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.meter-sim-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.meter-sim-head .chip { min-height: 36px; padding: 0 14px; }
+.meter-sim-result { font-size: 13px; line-height: 1.45; opacity: 0.9; }
+.meter-sim-result.is-alert { color: #ffcf9e; font-weight: 600; }
