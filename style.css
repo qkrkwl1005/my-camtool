@@ -2533,3 +2533,8 @@ html.is-outdoor .meter-act-btn {
 .meter-sim-head .chip { min-height: 36px; padding: 0 14px; }
 .meter-sim-result { font-size: 13px; line-height: 1.45; opacity: 0.9; }
 .meter-sim-result.is-alert { color: #ffcf9e; font-weight: 600; }
+.meter-sim-trim { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.meter-sim-trim .meter-group-label { flex: 1 1 auto; }
+.meter-sim-trim .chip { min-height: 36px; min-width: 40px; padding: 0 12px; }
+.meter-trim-val { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+.meter-trim-note { font-size: 12px; line-height: 1.45; opacity: 0.7; }

@@ -4565,6 +4565,46 @@
     return { settingsEv: settingsEv, offsetStops: offset, brightness: factor, cssFilter: 'brightness(' + factor.toFixed(3) + ')', label: label };
   }
 
+  // Per-channel tone LUT that re-exposes an (auto-exposed) phone frame by offsetStops the way a
+  // camera JPEG would: sRGB -> linear, gain 2^offset, soft highlight shoulder, clip at sensor white,
+  // back to sRGB. Unlike a plain brightness() multiply, highlights clip and shadows block up.
+  function srgbToLinear01(v) {
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  }
+  function linearToSrgb01(v) {
+    return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  }
+  function cameraToneCurve(lin) {
+    // Linear up to 0.6, then a short shoulder that reaches white at ~1.0 linear (sensor clip).
+    if (lin <= 0.6) return lin;
+    if (lin >= 1.0) return 1.0;
+    var t = (lin - 0.6) / 0.4;
+    return 0.6 + 0.4 * (1 - (1 - t) * (1 - t));
+  }
+  function buildExposureLut(offsetStops, size) {
+    var n = size || 256;
+    var gain = Math.pow(2, Math.max(-10, Math.min(6, offsetStops || 0)));
+    var out = new Array(n);
+    for (var i = 0; i < n; i++) {
+      var lin = srgbToLinear01(i / (n - 1)) * gain;
+      // The phone frame is already tone-mapped, so only re-shape highlights that get pushed brighter.
+      out[i] = linearToSrgb01(gain > 1.0001 ? cameraToneCurve(lin) : Math.min(1, lin));
+    }
+    return out;
+  }
+  function lutClipFraction(offsetStops, histogram256) {
+    // Share of pixels that would clip to white after re-exposure (for the simulated zebra/histogram)
+    if (!histogram256 || !histogram256.length) return 0;
+    var gain = Math.pow(2, offsetStops || 0);
+    var total = 0;
+    var clip = 0;
+    for (var i = 0; i < histogram256.length; i++) {
+      total += histogram256[i];
+      if (srgbToLinear01(i / 255) * gain >= 0.98) clip += histogram256[i];
+    }
+    return total > 0 ? clip / total : 0;
+  }
+
   return {
     DEFAULT_GEAR: DEFAULT_GEAR,
     APERTURE_STOPS_THIRD: APERTURE_STOPS_THIRD,
@@ -4642,6 +4682,11 @@
     solveMotionShutter: solveMotionShutter,
     meterShutterFloor: meterShutterFloor,
     simulateCameraExposure: simulateCameraExposure,
+    srgbToLinear01: srgbToLinear01,
+    linearToSrgb01: linearToSrgb01,
+    cameraToneCurve: cameraToneCurve,
+    buildExposureLut: buildExposureLut,
+    lutClipFraction: lutClipFraction,
     LONG_EXPOSURE_TARGETS: LONG_EXPOSURE_TARGETS,
     solveLongExposure: solveLongExposure,
     MENU_PATHS: MENU_PATHS,

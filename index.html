@@ -73,6 +73,16 @@
     </symbol>
   </svg>
 
+  <!-- Camera exposure simulation: per-channel tone LUT (tableValues filled by app.js) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <filter id="cam-sim-filter" color-interpolation-filters="sRGB">
+      <feComponentTransfer>
+        <feFuncR id="cam-sim-r" type="table" tableValues="0 1"/>
+        <feFuncG id="cam-sim-g" type="table" tableValues="0 1"/>
+        <feFuncB id="cam-sim-b" type="table" tableValues="0 1"/>
+      </feComponentTransfer>
+    </filter>
+  </svg>
   <!-- Minimal Frosted Top Header -->
   <header class="app-header" id="app-header">
     <button type="button" class="brand" id="btn-brand" aria-label="기본 화면으로">
@@ -436,6 +446,14 @@
             </div>
             <div class="meter-sim-result" id="meter-sim-result">켜면 미리보기가 카메라에서 찍힐 밝기로 바뀝니다. 먼저 기준 EV를 카메라 값으로 보정해야 정확해요.</div>
             <button type="button" class="secondary-btn" id="btn-meter-sim-from-rec">추천값을 내 세팅에 넣기</button>
+            <div class="meter-sim-trim">
+              <span class="meter-group-label">이 폰 화면 보정</span>
+              <button type="button" class="chip" id="btn-meter-trim-minus" aria-label="미리보기 어둡게">−</button>
+              <span class="meter-trim-val" id="meter-trim-val">0</span>
+              <button type="button" class="chip" id="btn-meter-trim-plus" aria-label="미리보기 밝게">+</button>
+              <button type="button" class="chip" id="btn-meter-expo-lock" aria-pressed="false" hidden>폰 노출 고정</button>
+            </div>
+            <div class="meter-trim-note" id="meter-trim-note">처음 한 번만: 카메라를 「라이브 뷰 표시: 설정 효과 켬」으로 두고 같은 세팅·같은 장면을 나란히 비춘 뒤, 두 화면 밝기가 같아질 때까지 −/+ 를 누르세요. 이 폰에 저장됩니다.</div>
           </div>
 
           <div class="meter-ab-bar" id="meter-ab-bar" hidden>

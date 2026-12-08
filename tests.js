@@ -1709,6 +1709,25 @@ assert(
   assert(indexHtml.indexOf('id="meter-sim"') !== -1 && indexHtml.indexOf('id="btn-meter-sim-from-rec"') !== -1, 'sim: UI present');
 })();
 
+// 34. v28 — camera tone LUT (linear light, clipping) + per-phone trim + exposure lock probe
+(function () {
+  var id = Calc.buildExposureLut(0, 256);
+  var maxd = 0; for (var i = 0; i < 256; i++) maxd = Math.max(maxd, Math.abs(id[i] - i / 255));
+  assert(maxd < 1e-6, 'LUT: offset 0 is identity');
+  var dark = Calc.buildExposureLut(-3.3, 256);
+  var mid = dark[118] * 255;
+  assert(mid > 25 && mid < 45, 'LUT: mid-grey at −3.3 stops drops to ~37 (got ' + mid.toFixed(1) + ')');
+  var bright = Calc.buildExposureLut(2, 256);
+  assert(bright[255] > 0.9999 && bright[200] > 0.9999 && bright[60] > 60 / 255, 'LUT: +2 stops clips highlights and lifts shadows');
+  for (var j = 1; j < 256; j++) if (bright[j] < bright[j - 1] - 1e-12 || dark[j] < dark[j - 1] - 1e-12) { assert(false, 'LUT: monotonic'); break; }
+  var hist = new Array(256).fill(0); hist[200] = 50; hist[50] = 50;
+  assertClose(Calc.lutClipFraction(2, hist), 0.5, 1e-9, 'LUT: clip fraction counts blown pixels');
+  assert(indexHtml.indexOf('id="cam-sim-filter"') !== -1 && indexHtml.indexOf('color-interpolation-filters="sRGB"') !== -1, 'LUT: SVG filter present');
+  assert(appJs.indexOf('url(#cam-sim-filter)') !== -1 && appJs.indexOf('simRes.offsetStops + phoneTrim') !== -1, 'sim: preview uses LUT plus per-phone trim');
+  assert(indexHtml.indexOf('id="btn-meter-trim-plus"') !== -1 && appJs.indexOf('phoneTrim: Number(state.meter.phoneTrim)') !== -1, 'sim: per-phone trim UI and persistence');
+  assert(appJs.indexOf("exposureMode.indexOf('manual')") !== -1 && indexHtml.indexOf('id="btn-meter-expo-lock"') !== -1, 'sim: exposure lock probe');
+})();
+
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
 if (failed > 0) {
   process.exit(1);

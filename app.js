@@ -221,7 +221,8 @@
           purpose: state.meter.purpose,
           tripod: !!state.meter.tripod,
           anchorSource: state.meter.anchorSource || 'preset',
-          sim: state.meter.sim
+          sim: state.meter.sim,
+          phoneTrim: Number(state.meter.phoneTrim) || 0
         }
       }));
     } catch (e) {}
@@ -2812,6 +2813,8 @@
       } catch (e) {}
       meterStream = null;
     }
+    meterExpoCaps = null;
+    meterExpoLocked = false;
     var video = $('meter-video');
     if (video) {
       try { video.srcObject = null; } catch (e) {}
@@ -3015,6 +3018,7 @@
       }
       state.meter.active = 'camera';
       meterCameraGranted = true;
+      probeExposureControl(stream);
       state.meter.locked = false;
       state.meter.normX = 0.5;
       state.meter.normY = 0.5;
@@ -3027,9 +3031,72 @@
     });
   }
 
+  // 1/3-stop label for the per-phone preview trim.
+  function formatTrimStops(v) {
+    var thirds = Math.round(v * 3);
+    var whole = Math.floor(thirds / 3);
+    var rest = thirds % 3;
+    return (whole ? String(whole) : '') + (rest ? (whole ? ' ' : '') + rest + '/3' : (whole ? '' : '0')) + '스톱';
+  }
+
+  // Phone exposure lock (W3C Image Capture constraints). Android Chrome usually exposes it;
+  // browsers without it keep auto exposure and rely on the stored trim.
+  var meterExpoCaps = null;
+  var meterExpoLocked = false;
+  function probeExposureControl(stream) {
+    meterExpoCaps = null;
+    meterExpoLocked = false;
+    try {
+      var track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+      var caps = track && track.getCapabilities ? track.getCapabilities() : null;
+      if (caps && Array.isArray(caps.exposureMode) && caps.exposureMode.indexOf('manual') !== -1) {
+        meterExpoCaps = { track: track, continuous: caps.exposureMode.indexOf('continuous') !== -1 };
+      }
+    } catch (e) {}
+    renderExposureLockChip();
+  }
+  function renderExposureLockChip() {
+    var btn = $('btn-meter-expo-lock');
+    if (!btn) return;
+    var live = state.meter.active === 'camera' && !!meterExpoCaps;
+    btn.hidden = !live;
+    btn.textContent = meterExpoLocked ? '폰 노출 고정됨' : '폰 노출 고정';
+    btn.classList.toggle('active', meterExpoLocked);
+    btn.setAttribute('aria-pressed', meterExpoLocked ? 'true' : 'false');
+  }
+  function toggleExposureLock() {
+    if (!meterExpoCaps) return;
+    var want = !meterExpoLocked;
+    var mode = want ? 'manual' : (meterExpoCaps.continuous ? 'continuous' : 'manual');
+    meterExpoCaps.track.applyConstraints({ advanced: [{ exposureMode: mode }] }).then(function () {
+      meterExpoLocked = want;
+      renderExposureLockChip();
+      showToast(want ? '폰 노출 고정: 이제 밝은 곳은 밝게, 어두운 곳은 어둡게 보여요 (카메라 M 모드처럼)' : '폰 노출 자동으로 복귀');
+    }).catch(function () {
+      showToast('이 폰은 노출 고정을 거부했어요 — 화면 보정값으로 맞춥니다');
+    });
+  }
+
   // Metering range of the a7C II is EV -3 to 20; keep the anchor inside a usable span.
   function clampAnchorEv(ev) {
     return Math.max(-2, Math.min(18, ev));
+  }
+
+  // Push the camera tone LUT into the inline SVG filter; returns the CSS filter to use.
+  var lastSimLutOffset = null;
+  function applyCameraSimLut(offsetStops) {
+    var r = $('cam-sim-r');
+    if (!r) return 'brightness(' + Math.pow(2, offsetStops / 2.2).toFixed(3) + ')';
+    var rounded = Math.round(offsetStops * 20) / 20;
+    if (rounded !== lastSimLutOffset) {
+      lastSimLutOffset = rounded;
+      var table = Calc.buildExposureLut(rounded, 33).map(function (v) { return v.toFixed(4); }).join(' ');
+      ['cam-sim-r', 'cam-sim-g', 'cam-sim-b'].forEach(function (id) {
+        var fn = $(id);
+        if (fn) fn.setAttribute('tableValues', table);
+      });
+    }
+    return 'url(#cam-sim-filter)';
   }
 
   function openMeterAnchorDrawer() {
@@ -3296,7 +3363,11 @@
     var simBox = $('meter-sim');
     var sim = m.sim || { on: false };
     var simRes = Calc.simulateCameraExposure({ targetEv100: opt.ladder.targetEv100, fNumber: sim.f, shutterSec: sim.ss, iso: sim.iso, ndStops: m.ndStops });
-    if (sim.on && simRes) activeFilter = simRes.cssFilter;
+    var phoneTrim = Number(m.phoneTrim) || 0;
+    if (sim.on && simRes) activeFilter = applyCameraSimLut(simRes.offsetStops + phoneTrim);
+    var trimVal = $('meter-trim-val');
+    if (trimVal) trimVal.textContent = phoneTrim === 0 ? '0' : ((phoneTrim > 0 ? '+' : '−') + formatTrimStops(Math.abs(phoneTrim)));
+    renderExposureLockChip();
     if (simBox) {
       var simBtn = $('btn-meter-sim');
       if (simBtn) {
@@ -3340,6 +3411,10 @@
     if (m.zebraOn) {
       var clampedStop = Math.max(-2.5, Math.min(2.5, (m.targetZone - spot.exactZone) + m.evComp - opt.ettrShift));
       var zGain = m.previewOn ? Math.pow(2, clampedStop * 0.55) : 1.0;
+      if (m.sim && m.sim.on) {
+        var zSim = Calc.simulateCameraExposure({ targetEv100: opt.ladder.targetEv100, fNumber: m.sim.f, shutterSec: m.sim.ss, iso: m.sim.iso, ndStops: m.ndStops });
+        if (zSim) zGain = Math.pow(2, Math.max(-8, Math.min(4, zSim.offsetStops)) / 2.2);
+      }
       renderMeterZebra(getMeterSourceDimensions(), zGain);
     } else {
       renderMeterZebra(null, 1.0);
@@ -3898,6 +3973,19 @@
       renderMeterView();
       showToast('추천값(f/' + r.f + ' · ' + r.label + ' · ISO ' + r.iso + ')으로 미리보기');
     });
+
+    [['btn-meter-trim-minus', -1], ['btn-meter-trim-plus', 1]].forEach(function (pair) {
+      var b = $(pair[0]);
+      if (b) b.addEventListener('click', function () {
+        var t = (Number(state.meter.phoneTrim) || 0) + pair[1] / 3;
+        state.meter.phoneTrim = Math.max(-3, Math.min(3, Math.round(t * 3) / 3));
+        if (state.meter.sim && !state.meter.sim.on) state.meter.sim.on = true;
+        saveAppState();
+        renderMeterView();
+      });
+    });
+    var expoLock = $('btn-meter-expo-lock');
+    if (expoLock) expoLock.addEventListener('click', toggleExposureLock);
 
     var anchorFix = $('btn-meter-anchor-fix');
     if (anchorFix) anchorFix.addEventListener('click', openMeterAnchorDrawer);
