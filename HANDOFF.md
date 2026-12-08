@@ -11,6 +11,11 @@ Personal offline PWA field camera helper for **Sony a7C II (ILCE-7CM2) + Tamron 
 - `REVIEW.md` — Round 1, Opus 검토, Round 2, Round 3 (`MY_GEAR.md`), and Opus Final Polish (Items 1–11)
 
 ## Current State
+- **v28 (2026-12-09) — make the phone preview match the a7C II**:
+  - Anchor source tracked (preset/exif/camera); uncalibrated warning; anchor range EV −2..18; calibration pickers cover the full shutter/aperture range.
+  - Camera simulation: offset = scene EV − EV(f, shutter, ISO, ND). Preview goes through an SVG feComponentTransfer LUT (sRGB→linear ×2^offset, highlight shoulder, clip) built by Calc.buildExposureLut.
+  - Per-phone trim (−3..+3 in 1/3 stops, `state.meter.phoneTrim`) set once side by side with the camera (Live View Display: Setting Effect ON).
+  - Phone exposure lock chip shown only when the track's getCapabilities().exposureMode has 'manual' (usually Android Chrome); iPhone Safari keeps auto exposure.
 - **v27 (2026-12-09) — fixes from the user's iPhone test video + official gear research**:
   - Safari `capture` photos had no exposure EXIF → meter step ① now picks a photo from the library (taken with the iPhone Camera app); on missing EXIF the 기준 EV drawer opens and flashes.
   - `meterShutterFloor` + auto ISO in `optimizeColorZoneExposure` (photo only): slower than 1/focal (portrait 1/125, landscape IBIS-credited) → ISO raised up to ISO AUTO max 12800; `tripod` toggle (`#btn-meter-tripod`) turns it off.

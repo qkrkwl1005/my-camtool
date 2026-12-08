@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v27'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
+assert(swJs.indexOf("'my-camtool-v28'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1684,6 +1684,48 @@ assert(
   assert(gearJson.camera.ibis_stops.value === 7 && gearJson.lens.ois === false, 'gear: 7-stop IBIS, lens has no OIS');
   assert(gearJson.camera.memory_slots.body === 3 && gearJson.camera.memory_slots.card === 4, 'gear: memory 1/2/3 + M1–M4');
   assert(Calc.getIsoStepsForMode('movie', gearJson)[0] === 100, 'movie ISO picker starts at 100');
+})();
+
+// 32. v28 — uncalibrated anchor warning, dark indoor EV chips, wider anchor range
+(function () {
+  assert(indexHtml.indexOf('id="meter-anchor-warn"') !== -1 && indexHtml.indexOf('data-mev="2"') !== -1 && indexHtml.indexOf('data-mev="4"') !== -1, 'meter: uncalibrated warning and dark indoor EV chips present');
+  assert(appJs.indexOf("anchorSource = 'camera'") !== -1 && appJs.indexOf("anchorSource = 'exif'") !== -1 && appJs.indexOf('function clampAnchorEv') !== -1, 'meter: anchor source tracked and range widened');
+  // User's real case: f/8, 2s, ISO 800 → EV100 = 2; meter must accept it (old clamp was 3)
+  assertClose(Calc.ev100(8, 2, 800, 0), 2, 1e-9, 'calibration: f/8 2s ISO800 = EV 2');
+  var ladder = Calc.computeZoneExposureLadder({ anchorEv: 2, targetZone: 5, iso: 800, selectedFNumber: 8 }, gearJson);
+  assert(ladder.selectedCombo.snappedShutter && Math.abs(ladder.selectedCombo.snappedShutter.sec - 2) < 0.01, 'calibrated EV 2 at f/8 ISO 800 gives 2" like the camera');
+})();
+
+// 33. v28 — camera exposure simulation
+(function () {
+  // User's real case: calibrated scene EV 2, camera set to the old app values f/8 1/40 ISO 8000 → ~3.3 stops dark
+  var simDark = Calc.simulateCameraExposure({ targetEv100: 2, fNumber: 8, shutterSec: 1 / 40, iso: 8000, ndStops: 0 });
+  assertClose(simDark.offsetStops, 2 - Calc.ev100(8, 1 / 40, 8000, 0), 1e-9, 'sim: offset = scene EV − settings EV');
+  assert(simDark.offsetStops < -3 && simDark.brightness < 0.4 && (simDark.label.indexOf('어두') !== -1 || simDark.label.indexOf('검정') !== -1), 'sim: old app values preview as very dark');
+  var simOk = Calc.simulateCameraExposure({ targetEv100: 2, fNumber: 8, shutterSec: 2, iso: 800, ndStops: 0 });
+  assert(Math.abs(simOk.offsetStops) < 0.01 && simOk.label.indexOf('적정') !== -1 && Math.abs(simOk.brightness - 1) < 1e-9, 'sim: matching camera settings preview unchanged');
+  var simBright = Calc.simulateCameraExposure({ targetEv100: 12, fNumber: 2.8, shutterSec: 1 / 30, iso: 800, ndStops: 0 });
+  assert(simBright.offsetStops > 1.5 && simBright.brightness > 1 && simBright.label.indexOf('날아감') !== -1, 'sim: overexposure previews brighter');
+  assert(indexHtml.indexOf('id="meter-sim"') !== -1 && indexHtml.indexOf('id="btn-meter-sim-from-rec"') !== -1, 'sim: UI present');
+})();
+
+// 34. v28 — camera tone LUT (linear light, clipping) + per-phone trim + exposure lock probe
+(function () {
+  var id = Calc.buildExposureLut(0, 256);
+  var maxd = 0; for (var i = 0; i < 256; i++) maxd = Math.max(maxd, Math.abs(id[i] - i / 255));
+  assert(maxd < 1e-6, 'LUT: offset 0 is identity');
+  var dark = Calc.buildExposureLut(-3.3, 256);
+  var mid = dark[118] * 255;
+  assert(mid > 25 && mid < 45, 'LUT: mid-grey at −3.3 stops drops to ~37 (got ' + mid.toFixed(1) + ')');
+  var bright = Calc.buildExposureLut(2, 256);
+  assert(bright[255] > 0.9999 && bright[200] > 0.9999 && bright[60] > 60 / 255, 'LUT: +2 stops clips highlights and lifts shadows');
+  for (var j = 1; j < 256; j++) if (bright[j] < bright[j - 1] - 1e-12 || dark[j] < dark[j - 1] - 1e-12) { assert(false, 'LUT: monotonic'); break; }
+  var hist = new Array(256).fill(0); hist[200] = 50; hist[50] = 50;
+  assertClose(Calc.lutClipFraction(2, hist), 0.5, 1e-9, 'LUT: clip fraction counts blown pixels');
+  assert(indexHtml.indexOf('id="cam-sim-filter"') !== -1 && indexHtml.indexOf('color-interpolation-filters="sRGB"') !== -1, 'LUT: SVG filter present');
+  assert(appJs.indexOf('url(#cam-sim-filter)') !== -1 && appJs.indexOf('simRes.offsetStops + phoneTrim') !== -1, 'sim: preview uses LUT plus per-phone trim');
+  assert(indexHtml.indexOf('id="btn-meter-trim-plus"') !== -1 && appJs.indexOf('phoneTrim: Number(state.meter.phoneTrim)') !== -1, 'sim: per-phone trim UI and persistence');
+  assert(appJs.indexOf("exposureMode.indexOf('manual')") !== -1 && indexHtml.indexOf('id="btn-meter-expo-lock"') !== -1, 'sim: exposure lock probe');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');

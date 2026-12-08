@@ -4545,6 +4545,66 @@
     return { ok: true, presets: presets, appState: (data.appState && typeof data.appState === 'object') ? data.appState : null };
   }
 
+  // Preview what the camera would record with the user's own settings. The phone feed is
+  // auto-exposed to "correct", so we shift it by (correct EV - settings EV) stops.
+  function simulateCameraExposure(opts) {
+    var o = opts || {};
+    var settingsEv = ev100(o.fNumber, o.shutterSec, o.iso, o.ndStops || 0);
+    if (!isFinite(settingsEv) || !isFinite(o.targetEv100)) return null;
+    var offset = o.targetEv100 - settingsEv;
+    var clamped = Math.max(-8, Math.min(4, offset));
+    // CSS brightness works on gamma-encoded pixels; ~2.2 gamma maps stops to a visible factor
+    var factor = Math.pow(2, clamped / 2.2);
+    var label;
+    if (offset <= -4) label = '거의 검정 (' + fmtStops(offset) + '스톱)';
+    else if (offset <= -1.5) label = '많이 어두움 (' + fmtStops(offset) + '스톱)';
+    else if (offset < -0.4) label = '약간 어두움 (' + fmtStops(offset) + '스톱)';
+    else if (offset <= 0.4) label = '적정 노출 (' + (offset >= 0 ? '+' : '') + fmtStops(offset) + '스톱)';
+    else if (offset < 1.5) label = '약간 밝음 (+' + fmtStops(offset) + '스톱)';
+    else label = '하얗게 날아감 (+' + fmtStops(offset) + '스톱)';
+    return { settingsEv: settingsEv, offsetStops: offset, brightness: factor, cssFilter: 'brightness(' + factor.toFixed(3) + ')', label: label };
+  }
+
+  // Per-channel tone LUT that re-exposes an (auto-exposed) phone frame by offsetStops the way a
+  // camera JPEG would: sRGB -> linear, gain 2^offset, soft highlight shoulder, clip at sensor white,
+  // back to sRGB. Unlike a plain brightness() multiply, highlights clip and shadows block up.
+  function srgbToLinear01(v) {
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  }
+  function linearToSrgb01(v) {
+    return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  }
+  function cameraToneCurve(lin) {
+    // Linear up to 0.6, then a short shoulder that reaches white at ~1.0 linear (sensor clip).
+    if (lin <= 0.6) return lin;
+    if (lin >= 1.0) return 1.0;
+    var t = (lin - 0.6) / 0.4;
+    return 0.6 + 0.4 * (1 - (1 - t) * (1 - t));
+  }
+  function buildExposureLut(offsetStops, size) {
+    var n = size || 256;
+    var gain = Math.pow(2, Math.max(-10, Math.min(6, offsetStops || 0)));
+    var out = new Array(n);
+    for (var i = 0; i < n; i++) {
+      var lin = srgbToLinear01(i / (n - 1)) * gain;
+      // The phone frame is already tone-mapped, so only re-shape highlights that get pushed brighter.
+      out[i] = linearToSrgb01(gain > 1.0001 ? cameraToneCurve(lin) : Math.min(1, lin));
+    }
+    return out;
+  }
+  function lutClipFraction(offsetStops, histogram256) {
+    // Share of pixels that would clip to white after re-exposure (for the simulated zebra/histogram)
+    if (!histogram256 || !histogram256.length) return 0;
+    var gain = Math.pow(2, offsetStops || 0);
+    var total = 0;
+    var clip = 0;
+    for (var i = 0; i < histogram256.length; i++) {
+      total += histogram256[i];
+      if (srgbToLinear01(i / 255) * gain >= 0.98) clip += histogram256[i];
+    }
+    return total > 0 ? clip / total : 0;
+  }
+
   return {
     DEFAULT_GEAR: DEFAULT_GEAR,
     APERTURE_STOPS_THIRD: APERTURE_STOPS_THIRD,
@@ -4621,6 +4681,12 @@
     IBIS_PRACTICAL_STOPS: IBIS_PRACTICAL_STOPS,
     solveMotionShutter: solveMotionShutter,
     meterShutterFloor: meterShutterFloor,
+    simulateCameraExposure: simulateCameraExposure,
+    srgbToLinear01: srgbToLinear01,
+    linearToSrgb01: linearToSrgb01,
+    cameraToneCurve: cameraToneCurve,
+    buildExposureLut: buildExposureLut,
+    lutClipFraction: lutClipFraction,
     LONG_EXPOSURE_TARGETS: LONG_EXPOSURE_TARGETS,
     solveLongExposure: solveLongExposure,
     MENU_PATHS: MENU_PATHS,

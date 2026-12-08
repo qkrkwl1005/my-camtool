@@ -64,6 +64,8 @@
         formatId: 'photo_raw',
         targetZone: 5.0,
         anchorEv: 15.0,
+        anchorSource: 'preset',
+        sim: { on: false, f: 8, ss: 1 / 60, iso: 800 },
         iso: 100,
         shutterMode: 'photo_mech',
         ndStops: 0,
@@ -167,6 +169,8 @@
   var meterTimerTarget = 0;
   var lastSunWeather = null;
   var checklistTicks = {};
+  var lastMeterRecommendation = null;
+  var lastSimPickerKey = '';
   var wakeLockSentinel = null;
 
   function requestWakeLock() {
@@ -215,7 +219,10 @@
           shutterMode: state.meter.shutterMode,
           ndStops: state.meter.ndStops,
           purpose: state.meter.purpose,
-          tripod: !!state.meter.tripod
+          tripod: !!state.meter.tripod,
+          anchorSource: state.meter.anchorSource || 'preset',
+          sim: state.meter.sim,
+          phoneTrim: Number(state.meter.phoneTrim) || 0
         }
       }));
     } catch (e) {}
@@ -798,6 +805,7 @@
       state.meter.formatId = def.meter.formatId;
       state.meter.targetZone = def.meter.targetZone;
       state.meter.anchorEv = def.meter.anchorEv;
+      state.meter.anchorSource = 'preset';
       state.meter.iso = def.meter.iso;
       state.meter.shutterMode = def.meter.shutterMode;
       state.meter.ndStops = def.meter.ndStops;
@@ -2202,6 +2210,31 @@
      Init Dynamic Controls & Event Wiring
      ========================================================= */
   function populateDynamicSelects() {
+    // Camera-calibration pickers: every aperture / shutter the a7C II can actually show
+    var calF = $('meter-cal-f');
+    if (calF) {
+      calF.innerHTML = Calc.APERTURE_STOPS_THIRD.filter(function (v) {
+        return v >= GEAR.lens.aperture.max && v <= GEAR.lens.aperture.min;
+      }).map(function (v) {
+        return '<option value="' + v + '"' + (v === 8 ? ' selected' : '') + '>f/' + v + '</option>';
+      }).join('');
+    }
+    var simF = $('meter-sim-f');
+    if (simF && calF) simF.innerHTML = calF.innerHTML;
+    var simIso = $('meter-sim-iso');
+    if (simIso) {
+      simIso.innerHTML = Calc.getIsoStepsForMode('photo', GEAR).map(function (v) {
+        return '<option value="' + v + '">ISO ' + v + '</option>';
+      }).join('');
+    }
+    var calSs = $('meter-cal-ss');
+    if (calSs) {
+      calSs.innerHTML = Calc.getShutterStepsForMode('photo_elec', GEAR).slice().reverse().map(function (st) {
+        return '<option value="' + st.sec + '"' + (Math.abs(st.sec - 1 / 60) < 1e-6 ? ' selected' : '') + '>' + st.label + '</option>';
+      }).join('');
+      var simSs = $('meter-sim-ss');
+      if (simSs) simSs.innerHTML = calSs.innerHTML;
+    }
     // Dynamic aperture chips for Tab C (reads GEAR.lens)
     var apChips = $('c-aperture-chips');
     var quickAps = [GEAR.lens.aperture.max, 4, 5.6, 8, 11].filter(function (v) {
@@ -2678,6 +2711,7 @@
         if (!lastSunWeather) return;
         state.meter.weatherId = lastSunWeather.weatherId;
         state.meter.anchorEv = lastSunWeather.ev;
+        state.meter.anchorSource = 'preset';
         setView('meter');
         showToast('측정된 날씨(' + lastSunWeather.label + ')를 존 측광에 적용했습니다');
       });
@@ -2779,6 +2813,8 @@
       } catch (e) {}
       meterStream = null;
     }
+    meterExpoCaps = null;
+    meterExpoLocked = false;
     var video = $('meter-video');
     if (video) {
       try { video.srcObject = null; } catch (e) {}
@@ -2982,6 +3018,7 @@
       }
       state.meter.active = 'camera';
       meterCameraGranted = true;
+      probeExposureControl(stream);
       state.meter.locked = false;
       state.meter.normX = 0.5;
       state.meter.normY = 0.5;
@@ -2992,6 +3029,74 @@
       if (note) note.textContent = '카메라 권한이 거부되었거나 HTTPS 연결이 아닙니다. 아래 "사진 파일로 측광 테스트"로 바로 사용할 수 있습니다.';
       showToast('카메라 권한 필요 — 사진 파일로 테스트 가능');
     });
+  }
+
+  // 1/3-stop label for the per-phone preview trim.
+  function formatTrimStops(v) {
+    var thirds = Math.round(v * 3);
+    var whole = Math.floor(thirds / 3);
+    var rest = thirds % 3;
+    return (whole ? String(whole) : '') + (rest ? (whole ? ' ' : '') + rest + '/3' : (whole ? '' : '0')) + '스톱';
+  }
+
+  // Phone exposure lock (W3C Image Capture constraints). Android Chrome usually exposes it;
+  // browsers without it keep auto exposure and rely on the stored trim.
+  var meterExpoCaps = null;
+  var meterExpoLocked = false;
+  function probeExposureControl(stream) {
+    meterExpoCaps = null;
+    meterExpoLocked = false;
+    try {
+      var track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+      var caps = track && track.getCapabilities ? track.getCapabilities() : null;
+      if (caps && Array.isArray(caps.exposureMode) && caps.exposureMode.indexOf('manual') !== -1) {
+        meterExpoCaps = { track: track, continuous: caps.exposureMode.indexOf('continuous') !== -1 };
+      }
+    } catch (e) {}
+    renderExposureLockChip();
+  }
+  function renderExposureLockChip() {
+    var btn = $('btn-meter-expo-lock');
+    if (!btn) return;
+    var live = state.meter.active === 'camera' && !!meterExpoCaps;
+    btn.hidden = !live;
+    btn.textContent = meterExpoLocked ? '폰 노출 고정됨' : '폰 노출 고정';
+    btn.classList.toggle('active', meterExpoLocked);
+    btn.setAttribute('aria-pressed', meterExpoLocked ? 'true' : 'false');
+  }
+  function toggleExposureLock() {
+    if (!meterExpoCaps) return;
+    var want = !meterExpoLocked;
+    var mode = want ? 'manual' : (meterExpoCaps.continuous ? 'continuous' : 'manual');
+    meterExpoCaps.track.applyConstraints({ advanced: [{ exposureMode: mode }] }).then(function () {
+      meterExpoLocked = want;
+      renderExposureLockChip();
+      showToast(want ? '폰 노출 고정: 이제 밝은 곳은 밝게, 어두운 곳은 어둡게 보여요 (카메라 M 모드처럼)' : '폰 노출 자동으로 복귀');
+    }).catch(function () {
+      showToast('이 폰은 노출 고정을 거부했어요 — 화면 보정값으로 맞춥니다');
+    });
+  }
+
+  // Metering range of the a7C II is EV -3 to 20; keep the anchor inside a usable span.
+  function clampAnchorEv(ev) {
+    return Math.max(-2, Math.min(18, ev));
+  }
+
+  // Push the camera tone LUT into the inline SVG filter; returns the CSS filter to use.
+  var lastSimLutOffset = null;
+  function applyCameraSimLut(offsetStops) {
+    var r = $('cam-sim-r');
+    if (!r) return 'brightness(' + Math.pow(2, offsetStops / 2.2).toFixed(3) + ')';
+    var rounded = Math.round(offsetStops * 20) / 20;
+    if (rounded !== lastSimLutOffset) {
+      lastSimLutOffset = rounded;
+      var table = Calc.buildExposureLut(rounded, 33).map(function (v) { return v.toFixed(4); }).join(' ');
+      ['cam-sim-r', 'cam-sim-g', 'cam-sim-b'].forEach(function (id) {
+        var fn = $(id);
+        if (fn) fn.setAttribute('tableValues', table);
+      });
+    }
+    return 'url(#cam-sim-filter)';
   }
 
   function openMeterAnchorDrawer() {
@@ -3054,7 +3159,8 @@
             ev = Calc.ev100(parsed.exif.fNumber, parsed.exif.shutterSec, parsed.exif.iso, 0);
           }
           if (ev > 0) {
-            state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 2) / 2));
+            state.meter.anchorEv = clampAnchorEv(Math.round(ev * 2) / 2);
+            state.meter.anchorSource = 'exif';
             if (parsed.exif.iso > 0) {
               state.meter.iso = Calc.snapToStep(parsed.exif.iso, Calc.getIsoStepsForMode('photo', GEAR), 'nearest');
               syncInputValue($('meter-iso'), state.meter.iso);
@@ -3254,6 +3360,44 @@
     var videoEl = $('meter-video');
     var freezeEl = $('meter-freeze-canvas');
     var activeFilter = m.previewOn ? preview.cssFilter : 'none';
+    var simBox = $('meter-sim');
+    var sim = m.sim || { on: false };
+    var simRes = Calc.simulateCameraExposure({ targetEv100: opt.ladder.targetEv100, fNumber: sim.f, shutterSec: sim.ss, iso: sim.iso, ndStops: m.ndStops });
+    var phoneTrim = Number(m.phoneTrim) || 0;
+    if (sim.on && simRes) activeFilter = applyCameraSimLut(simRes.offsetStops + phoneTrim);
+    var trimVal = $('meter-trim-val');
+    if (trimVal) trimVal.textContent = phoneTrim === 0 ? '0' : ((phoneTrim > 0 ? '+' : '−') + formatTrimStops(Math.abs(phoneTrim)));
+    renderExposureLockChip();
+    if (simBox) {
+      var simBtn = $('btn-meter-sim');
+      if (simBtn) {
+        simBtn.textContent = sim.on ? '켜짐' : '끔';
+        simBtn.classList.toggle('active', !!sim.on);
+        simBtn.setAttribute('aria-pressed', sim.on ? 'true' : 'false');
+      }
+      syncInputValue($('meter-sim-f'), sim.f);
+      syncInputValue($('meter-sim-iso'), sim.iso);
+      var ssSel = $('meter-sim-ss');
+      if (ssSel) {
+        var bestOpt = null;
+        Array.prototype.forEach.call(ssSel.options, function (op) {
+          if (!bestOpt || Math.abs(Math.log(Number(op.value) / sim.ss)) < Math.abs(Math.log(Number(bestOpt.value) / sim.ss))) bestOpt = op;
+        });
+        if (bestOpt) ssSel.value = bestOpt.value;
+      }
+      var simKey = sim.f + '|' + sim.ss + '|' + sim.iso;
+      if (simKey !== lastSimPickerKey) {
+        lastSimPickerKey = simKey;
+        syncPickerTriggers();
+      }
+      var simTxt = $('meter-sim-result');
+      if (simTxt && simRes) {
+        simTxt.textContent = (sim.on ? '미리보기 = ' : '이 세팅으로 찍으면 ') + simRes.label +
+          ((m.anchorSource || 'preset') === 'preset' ? ' · 기준 EV가 추정값이라 실제와 다를 수 있어요' : '') +
+          (Math.abs(simRes.offsetStops + phoneTrim) > 2 ? ' · ±2스톱을 넘으면 폰 화면으로는 정확히 못 보여줘요 (폰 영상은 이미 8비트로 압축돼 있어 하이라이트 복원·암부 표현 한계)' : '');
+        simTxt.classList.toggle('is-alert', Math.abs(simRes.offsetStops) >= 1.5);
+      }
+    }
     var zoom = getMeterFocalZoom();
     var zoomTf = zoom > 1.01 ? ('scale(' + zoom.toFixed(3) + ')') : 'none';
     if (videoEl) {
@@ -3268,6 +3412,10 @@
     if (m.zebraOn) {
       var clampedStop = Math.max(-2.5, Math.min(2.5, (m.targetZone - spot.exactZone) + m.evComp - opt.ettrShift));
       var zGain = m.previewOn ? Math.pow(2, clampedStop * 0.55) : 1.0;
+      if (m.sim && m.sim.on) {
+        var zSim = Calc.simulateCameraExposure({ targetEv100: opt.ladder.targetEv100, fNumber: m.sim.f, shutterSec: m.sim.ss, iso: m.sim.iso, ndStops: m.ndStops });
+        if (zSim) zGain = Math.pow(2, Math.max(-8, Math.min(4, zSim.offsetStops)) / 2.2);
+      }
       renderMeterZebra(getMeterSourceDimensions(), zGain);
     } else {
       renderMeterZebra(null, 1.0);
@@ -3284,6 +3432,7 @@
     }
 
     var sel = opt.ladder.selectedCombo;
+    if (sel.snappedShutter) lastMeterRecommendation = { f: sel.fNumber, ss: sel.snappedShutter.sec, iso: opt.ladder.iso, label: sel.shutterLabel };
     var readout = $('meter-readout');
     if (readout) {
       readout.classList.toggle('is-warn', opt.status === 'warn');
@@ -3296,6 +3445,15 @@
         headEl.textContent = '존 ' + spot.exactZone.toFixed(1) + ' · ' + sel.fLabel + ' · ' + opt.videoInfo.shutterLabel + ' (24p) · ISO ' + opt.ladder.iso;
       } else {
         headEl.textContent = '존 ' + spot.exactZone.toFixed(1) + ' · ' + sel.fLabel + ' · ' + sel.shutterLabel + ' · ISO ' + opt.ladder.iso;
+      }
+    }
+    var anchorWarn = $('meter-anchor-warn');
+    if (anchorWarn) {
+      var guessed = (m.anchorSource || 'preset') === 'preset';
+      anchorWarn.hidden = !guessed;
+      if (guessed) {
+        var wt = $('meter-anchor-warn-text');
+        if (wt) wt.textContent = '추정값이에요 (가정한 밝기 EV ' + m.anchorEv.toFixed(1) + '). 카메라 값으로 한 번 보정해야 실제와 맞아요.';
       }
     }
     var subEl = $('meter-sub');
@@ -3778,7 +3936,7 @@
         state.meter.selectedFNumber = p.selectedFNumber;
         state.meter.shutterMode = p.shutterMode || 'photo_mech';
         if (scene) state.meter.purpose = scene.purpose;
-        if (w) state.meter.anchorEv = w.ev;
+        if (w) { state.meter.anchorEv = w.ev; state.meter.anchorSource = 'preset'; }
         syncInputValue($('meter-purpose'), state.meter.purpose);
         syncInputValue($('meter-iso'), state.meter.iso);
         syncInputValue($('meter-shutter-mode'), state.meter.shutterMode);
@@ -3788,6 +3946,50 @@
         showToast(p.label + ' 적용: ' + p.note);
       });
     }
+
+    var simToggle = $('btn-meter-sim');
+    if (simToggle) simToggle.addEventListener('click', function () {
+      state.meter.sim = state.meter.sim || { on: false, f: 8, ss: 1 / 60, iso: 800 };
+      state.meter.sim.on = !state.meter.sim.on;
+      saveAppState();
+      renderMeterView();
+    });
+    [['meter-sim-f', 'f'], ['meter-sim-ss', 'ss'], ['meter-sim-iso', 'iso']].forEach(function (pair) {
+      var el = $(pair[0]);
+      if (el) el.addEventListener('change', function () {
+        state.meter.sim = state.meter.sim || { on: false, f: 8, ss: 1 / 60, iso: 800 };
+        state.meter.sim[pair[1]] = Number(el.value);
+        saveAppState();
+        syncPickerTriggers();
+        renderMeterView();
+      });
+    });
+    var simFromRec = $('btn-meter-sim-from-rec');
+    if (simFromRec) simFromRec.addEventListener('click', function () {
+      var r = lastMeterRecommendation;
+      if (!r) return;
+      state.meter.sim = { on: true, f: r.f, ss: r.ss, iso: r.iso };
+      saveAppState();
+      syncPickerTriggers();
+      renderMeterView();
+      showToast('추천값(f/' + r.f + ' · ' + r.label + ' · ISO ' + r.iso + ')으로 미리보기');
+    });
+
+    [['btn-meter-trim-minus', -1], ['btn-meter-trim-plus', 1]].forEach(function (pair) {
+      var b = $(pair[0]);
+      if (b) b.addEventListener('click', function () {
+        var t = (Number(state.meter.phoneTrim) || 0) + pair[1] / 3;
+        state.meter.phoneTrim = Math.max(-3, Math.min(3, Math.round(t * 3) / 3));
+        if (state.meter.sim && !state.meter.sim.on) state.meter.sim.on = true;
+        saveAppState();
+        renderMeterView();
+      });
+    });
+    var expoLock = $('btn-meter-expo-lock');
+    if (expoLock) expoLock.addEventListener('click', toggleExposureLock);
+
+    var anchorFix = $('btn-meter-anchor-fix');
+    if (anchorFix) anchorFix.addEventListener('click', openMeterAnchorDrawer);
 
     var tripodToggle = $('btn-meter-tripod');
     if (tripodToggle) {
@@ -3860,7 +4062,8 @@
         var ss = Number($('meter-cal-ss') ? $('meter-cal-ss').value : 0.002);
         var ev = Calc.ev100(f, ss, state.meter.iso, state.meter.ndStops);
         if (isFinite(ev)) {
-          state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 10) / 10));
+          state.meter.anchorEv = clampAnchorEv(Math.round(ev * 10) / 10);
+          state.meter.anchorSource = 'camera';
           showToast('a7C II 다이얼 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 보정됨');
           renderMeterView();
         }
@@ -3874,7 +4077,8 @@
         var ex = state.coach.exif;
         var ev = (ex && ex.ev100 > 0) ? ex.ev100 : (ex && ex.fNumber > 0 && ex.shutterSec > 0 && ex.iso > 0 ? Calc.ev100(ex.fNumber, ex.shutterSec, ex.iso, 0) : null);
         if (ev) {
-          state.meter.anchorEv = Math.max(3, Math.min(17, Math.round(ev * 10) / 10));
+          state.meter.anchorEv = clampAnchorEv(Math.round(ev * 10) / 10);
+          state.meter.anchorSource = 'exif';
           showToast('사진 코치 EV ' + state.meter.anchorEv.toFixed(1) + ' 가져옴');
           renderMeterView();
         } else {
@@ -3912,6 +4116,7 @@
         if (!w) return;
         state.meter.weatherId = wid;
         state.meter.anchorEv = w.ev;
+        state.meter.anchorSource = 'preset';
         state.meter.evComp = w.evComp;
         renderMeterView();
       });
@@ -3996,11 +4201,11 @@
     var evMinus = $('btn-meter-ev-minus');
     var evPlus = $('btn-meter-ev-plus');
     if (evMinus) evMinus.addEventListener('click', function () {
-      state.meter.anchorEv = Math.max(3, Math.round((state.meter.anchorEv - 0.5) * 10) / 10);
+      state.meter.anchorEv = clampAnchorEv(Math.round((state.meter.anchorEv - 0.5) * 10) / 10);
       renderMeterView();
     });
     if (evPlus) evPlus.addEventListener('click', function () {
-      state.meter.anchorEv = Math.min(17, Math.round((state.meter.anchorEv + 0.5) * 10) / 10);
+      state.meter.anchorEv = clampAnchorEv(Math.round((state.meter.anchorEv + 0.5) * 10) / 10);
       renderMeterView();
     });
 
@@ -4010,6 +4215,7 @@
         var b = e.target.closest('.chip');
         if (!b) return;
         state.meter.anchorEv = Number(b.getAttribute('data-mev'));
+        state.meter.anchorSource = 'preset';
         renderMeterView();
       });
     }
