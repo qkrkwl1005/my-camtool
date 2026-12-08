@@ -1802,6 +1802,19 @@ assert(
   assert(card.indexOf('제브라 100+') !== -1 && card.indexOf('목표 존 7') !== -1 && card.indexOf('DRO') !== -1 && card.indexOf('S-Log3') !== -1 && card.indexOf('1/(2×초점거리)') !== -1 && card.indexOf('조리개를 f/2.8~f/4로 열기') !== -1, 'tips: exposure, sky, DRO, S-Log3, handheld 2× rule, low-light video order');
 })();
 
+// Tips card: video aperture-vs-ISO, depth-of-field table, light-distance (inverse square)
+(function () {
+  var i = indexHtml.indexOf('id="tool-sharp-tips-drawer"');
+  var card = i === -1 ? '' : indexHtml.slice(i, indexHtml.indexOf('</details>', i));
+  assert(card.indexOf('f/8~11') !== -1 && card.indexOf('3스톱(8배)') !== -1, 'tips: f/8~11 meaning and 3-stop cost vs f/2.8 in video');
+  assert(card.indexOf('심도(초점 맞는 앞뒤 범위)') !== -1 && card.indexOf('50mm · 1.5m') !== -1, 'tips: depth-of-field table');
+  assert(card.indexOf('역제곱') !== -1 && card.indexOf('노출은 그대로') !== -1, 'tips: camera distance vs light distance');
+  // DOF numbers in the card match a thin-lens calc (CoC 0.03 mm): 50 mm, 1.5 m, f/2.8 ≈ 0.15 m
+  var f = 50, N = 2.8, c = 0.03, S = 1500, H = f * f / (N * c) + f;
+  var dof = (S * (H - f) / (H - S) - S * (H - f) / (H + S - 2 * f)) / 1000;
+  assert(Math.abs(dof - 0.15) < 0.01, 'tips: 50mm f/2.8 at 1.5 m DOF ≈ 15 cm');
+})();
+
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
 if (failed > 0) {
   process.exit(1);
