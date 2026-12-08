@@ -198,11 +198,11 @@
       ],
       "combined_with_cpl": true,
       "cpl_stops": {
-        "min": 1.0,
-        "max": 1.5,
-        "default": 1.25,
-        "verified": false,
-        "note": "CPL 추가 감광량은 제조사 미확인 — 약 1~1.5스톱(확인 필요)으로 계산"
+        "min": 0,
+        "max": 0.25,
+        "default": 0,
+        "verified": true,
+        "note": "실측 2026-12-09: 다이얼 1.5에서 맨렌즈 대비 총 1.45±0.25스톱 — 2-in-1 구조라 CPL 감광이 다이얼 눈금에 이미 포함됨. 추가 감광 0으로 계산"
       },
       "lighting": "자연광만 (조명·반사판 없음)",
       "vnd_stops_approx": [
@@ -1653,7 +1653,7 @@
         id: 'cpl_sky',
         optional: false,
         title: '보유 CPL 필터로 하늘 어둡게 하기 (해와 90° 방향)',
-        detail: f.name + '의 CPL 링을 돌려 파란 하늘을 어둡게 누르면 하늘 날아감을 줄일 수 있습니다. 태양과 90° 방향(측광)에서 효과가 가장 크며, 정역광·흐린 날에는 효과가 약합니다 (추가 감광 약 ' + f.cpl_stops.min + '~' + f.cpl_stops.max + '스톱, 확인 필요). ' + g.lens.focal_mm[0] + 'mm 광각에선 하늘이 고르지 않게 어두워질 수 있어 얼룩을 확인하세요.'
+        detail: f.name + '의 CPL 링을 돌려 파란 하늘을 어둡게 누르면 하늘 날아감을 줄일 수 있습니다. 태양과 90° 방향(측광)에서 효과가 가장 크며, 정역광·흐린 날에는 효과가 약합니다 (편광된 하늘만 추가로 어두워지고, 전체 감광은 VND 다이얼 눈금에 이미 포함). ' + g.lens.focal_mm[0] + 'mm 광각에선 하늘이 고르지 않게 어두워질 수 있어 얼룩을 확인하세요.'
       });
       solutions.push({
         order: solutions.length + 1,
@@ -1774,7 +1774,7 @@
       headline = res.shutter.label + '초 · VND ' + vnd.dialStops.toFixed(1) + '스톱 (≈' + vndFactorLbl + ') · ISO ' + res.baseIso;
       stickyText = 'VND ' + vnd.dialStops.toFixed(1) + ' · ISO ' + res.baseIso;
       why = 'EV ' + res.sceneEv.toFixed(1) + '에서 ' + fmtF(res.fNumber) + '·' + res.shutter.label + '·ISO ' + res.baseIso +
-        ' 기준 총 ' + res.neededNdStops.toFixed(1) + '스톱 필요 (CPL 약 ' + vnd.cplStops.toFixed(2).replace(/0$/, '') + '스톱 포함).';
+        ' 기준 총 ' + res.neededNdStops.toFixed(1) + '스톱 필요' + (vnd.cplStops > 0.05 ? ' (CPL 약 ' + vnd.cplStops.toFixed(2).replace(/0$/, '') + '스톱 포함).' : '.');
       vndVal = vnd.dialStops.toFixed(1) + '스톱 (≈' + vndFactorLbl + ')';
       vndSub = '다이얼 ' + vnd.dialRange.min.toFixed(1) + '~' + vnd.dialRange.max.toFixed(1) + '스톱 (CPL ' + vnd.cplMin + '~' + vnd.cplMax + ' 추정)';
       isoValText = 'ISO ' + res.baseIso;
@@ -4386,7 +4386,7 @@
       shortfallStops: shortfall,
       alternatives: alternatives,
       headline: 'VND ' + dialLabel + ' (' + fmtStops(dialStops) + '스톱) → ' + formatShutter(resultSec),
-      why: '필터 없이 ' + formatShutter(baseSec) + ' → 목표 ' + formatShutter(target.minSec) + '~' + formatShutter(target.maxSec) + '. CPL ' + fmtStops(cpl) + '스톱(확인 필요) 포함. 삼각대 필수, 손떨림 보정은 끄세요.',
+      why: '필터 없이 ' + formatShutter(baseSec) + ' → 목표 ' + formatShutter(target.minSec) + '~' + formatShutter(target.maxSec) + (cpl > 0.05 ? '. CPL 추가 ' + fmtStops(cpl) + '스톱 포함' : '. VND 다이얼 눈금 = 실제 감광(CPL 포함, 실측)') + '. 삼각대 필수, 손떨림 보정은 끄세요.',
       warnings: warnings
     };
   }
