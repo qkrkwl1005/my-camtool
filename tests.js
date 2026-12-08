@@ -1567,6 +1567,16 @@ assert(
     indexHtml.indexOf('id="btn-sun-weather"') !== -1,
     'Korean cities, H&Y filter chips, mini histogram, long-exposure timer, and weather UI wired'
   );
+
+  assert(
+    indexHtml.indexOf('id="b-field-guide-drawer"') !== -1 &&
+    indexHtml.indexOf('id="tool-color-guide-drawer"') !== -1 &&
+    indexHtml.indexOf('+2 EV') !== -1 &&
+    indexHtml.indexOf('Kodak 2383') !== -1 &&
+    indexHtml.indexOf('Classic Chrome') !== -1 &&
+    indexHtml.indexOf('CPL') !== -1,
+    'beginner focus/CPL and color/LUT/+2 EV guides wired in index.html'
+  );
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
