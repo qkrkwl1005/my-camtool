@@ -4,6 +4,12 @@ var fs = require('fs');
 var path = require('path');
 var Calc = require('./calc.js');
 var gearJson = require('./gear.json');
+// Legacy CPL model (+1.25 on top of the dial) keeps the VND solver math covered; real gear default is now 0 (measured).
+var gearCpl125 = JSON.parse(JSON.stringify(gearJson));
+gearCpl125.filter.cpl_stops.default = 1.25;
+gearCpl125.filter.cpl_stops.min = 1.0;
+gearCpl125.filter.cpl_stops.max = 1.5;
+gearCpl125.filter.cpl_stops.verified = false;
 
 var passed = 0;
 var failed = 0;
@@ -198,7 +204,7 @@ assert(Calc.videoShutterForFps(60).label === '1/125', '60p -> 1/125');
 assert(Calc.videoShutterForFps(120).label === '1/250', '120p -> 1/250');
 
 // 10. ND solver (#1): ceil recommendation prevents overexposure + compensates residual via ISO
-var ndStd = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'std' }, gearJson);
+var ndStd = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'std' }, gearCpl125);
 assertClose(ndStd.neededNdStops, 6.3853, 0.05, 'ND solver sunny EV15 1/50 f/2.8 ISO100 ≈ 6.39 stops');
 assert(ndStd.nd.filter.name === 'ND128', 'ND solver sunny EV15 ceils to ND128 (prevents +0.39 overexposure)', 'got ' + ndStd.nd.filter.name);
 assert(ndStd.nd.residualStops <= 0.15, 'ND solver sunny residual is <= 0.15 stops (not overexposed)');
@@ -211,7 +217,7 @@ assertClose(
 );
 
 // 11. S-Log3 ISO800 adds exactly 3 stops to ND requirement & uses ceil (#1)
-var ndSlog = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'slog3' }, gearJson);
+var ndSlog = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'slog3' }, gearCpl125);
 assertClose(ndSlog.neededNdStops - ndStd.neededNdStops, 3.0, 0.001, 'S-Log3 ISO800 adds exactly 3.0 stops');
 assert(ndSlog.nd.filter.name === 'ND1000', 'S-Log3 sunny EV15 (9.39 stops) ceils to ND1000 (not ND512)', 'got ' + ndSlog.nd.filter.name);
 assert(ndSlog.snappedIsoWithNd === 1250, 'S-Log3 sunny ND1000 compensates with ISO 1250', 'got ' + ndSlog.snappedIsoWithNd);
@@ -219,7 +225,7 @@ assert(ndSlog.nd.stackSuggestion && ndSlog.nd.stackSuggestion.indexOf('10스톱'
 assert(ndSlog.baseIsoVerified === false, 'S-Log3 min ISO flagged as unverified');
 
 // Single-filter ND overflow (> 10.15 stops) emits ND_OVEREXPOSED warning (#1)
-var ndExtreme = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 16.5, profile: 'slog3' }, gearJson);
+var ndExtreme = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 16.5, profile: 'slog3' }, gearCpl125);
 assert(ndExtreme.nd.exceedsSingleFilter === true, 'Extreme EV16.5 S-Log3 flags exceedsSingleFilter');
 assert(
   ndExtreme.warnings.some(function (w) { return w.code === 'ND_OVEREXPOSED'; }),
@@ -227,13 +233,13 @@ assert(
 );
 
 // Dark scene ND solver & video ISO ceiling 102400 (#4)
-var ndDark = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 1, profile: 'std' }, gearJson);
+var ndDark = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 1, profile: 'std' }, gearCpl125);
 assert(ndDark.isBright === false, 'Dark scene EV1 needs no ND');
 assert(
   ndDark.warnings.some(function (w) { return w.code === 'ISO_HIGH_NOISE'; }),
   'Dark scene triggers ISO > 12800 noise warning'
 );
-var ndTooDark = Calc.solveVideoNd({ fps: 24, fNumber: 5.6, sceneEv: 0, profile: 'std' }, gearJson);
+var ndTooDark = Calc.solveVideoNd({ fps: 24, fNumber: 5.6, sceneEv: 0, profile: 'std' }, gearCpl125);
 assert(ndTooDark.isoExceedsLimit === true, 'EV0 f/5.6 24p flags isoExceedsLimit (> 102400)');
 assert(ndTooDark.isoFinalSnapped === null, 'Video ISO beyond 102400 does not snap to impossible photo ISO (e.g. 160000)');
 assert(
@@ -363,19 +369,20 @@ assert(
   gearJson.filter &&
   gearJson.filter.vnd_factor[0] === 3 &&
   gearJson.filter.vnd_factor[1] === 32 &&
-  gearJson.filter.cpl_stops.min === 1.0 &&
-  gearJson.filter.cpl_stops.max === 1.5 &&
-  gearJson.filter.cpl_stops.verified === false,
-  'gear.json includes H&Y ND3-32 + CPL (1~1.5 stops unverified) filter spec'
+  gearJson.filter.cpl_stops.default === 0 &&
+  gearJson.filter.cpl_stops.min === 0 &&
+  gearJson.filter.cpl_stops.max === 0.25 &&
+  gearJson.filter.cpl_stops.verified === true,
+  'gear.json includes H&Y ND3-32 + CPL; measured: CPL loss already inside dial marks (extra 0)'
 );
 
 // 18. Round 3 — H&Y VND ND3-32 + CPL solver across all 4 regimes
 // 18a. Dark scene ('none')
-var vndNone = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 1, profile: 'std' }, gearJson).myVnd;
+var vndNone = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 1, profile: 'std' }, gearCpl125).myVnd;
 assert(vndNone.status === 'none' && vndNone.dialStops === 0, 'VND solver dark scene EV1 status is none with dialStops 0');
 
 // 18b. Below min ('below_min'): EV8 S-Log3 24p f/2.8 -> needs ~2.39 stops < VND min + CPL (~2.83 stops)
-var vndBelow = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 8, profile: 'slog3' }, gearJson).myVnd;
+var vndBelow = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 8, profile: 'slog3' }, gearCpl125).myVnd;
 assert(vndBelow.status === 'below_min', 'VND solver EV8 S-Log3 24p f/2.8 is below_min');
 assertClose(vndBelow.dialStops, Math.log(3) / Math.LN2, 0.001, 'VND below_min dialStops equals log2(3) ≈ 1.585');
 assert(vndBelow.compensatedIsoSnapped === 1000, 'VND below_min compensates over-filtering to ISO 1000', 'got ' + vndBelow.compensatedIsoSnapped);
@@ -389,7 +396,7 @@ assertClose(vndBelow.noFilterAperture, 6.4, 0.02, 'VND below_min noFilterApertur
 assert(vndBelow.noFilterApertureSnapped === 7.1, 'VND below_min noFilterApertureSnapped ceils to f/7.1', 'got ' + vndBelow.noFilterApertureSnapped);
 
 // 18c. In range ('in_range'): EV10 S-Log3 24p f/2.8 -> needs ~4.385 stops
-var vndIn = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 10, profile: 'slog3' }, gearJson).myVnd;
+var vndIn = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 10, profile: 'slog3' }, gearCpl125).myVnd;
 assert(vndIn.status === 'in_range', 'VND solver EV10 S-Log3 24p f/2.8 is in_range');
 assertClose(vndIn.dialStops, 3.135, 0.01, 'VND in_range dialStops ≈ 3.135');
 assertClose(vndIn.dialRange.min, 2.885, 0.01, 'VND in_range dialRange.min ≈ 2.885');
@@ -397,7 +404,7 @@ assertClose(vndIn.dialRange.max, 3.385, 0.01, 'VND in_range dialRange.max ≈ 3.
 assert(vndIn.compensatedIsoSnapped === 800, 'VND in_range keeps S-Log3 base ISO 800');
 
 // 18d. Exceeds ('exceeds'): Flagship MY_GEAR.md #2 — EV15 S-Log3 24p f/2.8
-var resExceeds = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'slog3' }, gearJson);
+var resExceeds = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'slog3' }, gearCpl125);
 var vndEx = resExceeds.myVnd;
 assert(vndEx.status === 'exceeds', 'VND solver EV15 S-Log3 24p f/2.8 exceeds H&Y VND+CPL max');
 assertClose(vndEx.shortfallStops, 3.135, 0.01, 'VND exceeds shortfall ≈ 3.135 stops');
@@ -483,10 +490,10 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v29'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
+assert(swJs.indexOf("'my-camtool-v30'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
-var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
+var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearCpl125);
 var dispCloudyEx = Calc.formatTabCDisplay(resCloudyEx, gearJson);
 assert(resCloudyEx.myVnd.status === 'exceeds', 'EV13.5 S-Log3 24p f/2.8 exceeds H&Y VND+CPL max');
 assert(resCloudyEx.myVnd.switchToStd.fitsVnd === true, 'EV13.5 S-Log3 -> S-Cinetone fits inside H&Y VND+CPL');
@@ -506,7 +513,7 @@ assert(
   dispCloudyEx.m2Desc
 );
 
-var resEv14Ex = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 14, profile: 'slog3' }, gearJson);
+var resEv14Ex = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 14, profile: 'slog3' }, gearCpl125);
 var dispEv14Ex = Calc.formatTabCDisplay(resEv14Ex, gearJson);
 assertClose(resEv14Ex.myVnd.switchToStd.dialStops, 4.1353, 0.01, 'EV14 S-Log3 -> S-Cinetone switch dialStops ≈ 4.14');
 assert(
@@ -566,11 +573,11 @@ assert(
   'app.js toggles is-tab-view class on header during setView'
 );
 
-var resInRange = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 10, profile: 'slog3' }, gearJson);
+var resInRange = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 10, profile: 'slog3' }, gearCpl125);
 var dispInRange = Calc.formatTabCDisplay(resInRange, gearJson);
-var resBelowMin = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 8, profile: 'slog3' }, gearJson);
+var resBelowMin = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 8, profile: 'slog3' }, gearCpl125);
 var dispBelowMin = Calc.formatTabCDisplay(resBelowMin, gearJson);
-var resTooDark = Calc.solveVideoNd({ fps: 24, fNumber: 5.6, sceneEv: 0, profile: 'std' }, gearJson);
+var resTooDark = Calc.solveVideoNd({ fps: 24, fNumber: 5.6, sceneEv: 0, profile: 'std' }, gearCpl125);
 var dispTooDark = Calc.formatTabCDisplay(resTooDark, gearJson);
 var dispDExpOver = Calc.formatTabDExpDisplay(solvedIsoMovieOver, { mode: 'movie', fps: 24 });
 
@@ -607,7 +614,7 @@ assert(
   dispInRange.statusCls
 );
 assert(dispExceeds.statusCls === 'status-warn', 'Tab C exceeds resolves to status-warn');
-var resImpVnd = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 18, profile: 'slog3' }, gearJson);
+var resImpVnd = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 18, profile: 'slog3' }, gearCpl125);
 var dispImpVnd = Calc.formatTabCDisplay(resImpVnd, gearJson);
 assert(
   resImpVnd.myVnd.stopDownExceedsLens === true && dispImpVnd.statusCls === 'status-err',
@@ -639,7 +646,7 @@ assert(
   'depthOfField dynamically uses gear diffraction limit f/8 and 60MP'
 );
 
-var customVnd64 = JSON.parse(JSON.stringify(gearJson));
+var customVnd64 = JSON.parse(JSON.stringify(gearCpl125));
 customVnd64.filter.vnd_factor = [3, 64];
 var resVnd64Ex = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 18, profile: 'slog3' }, customVnd64);
 var dispVnd64Ex = Calc.formatTabCDisplay(resVnd64Ex, customVnd64);
@@ -715,7 +722,7 @@ assert(
   dispExceeds.wideAngleCaution === resExceeds.myVnd.wideAngleCaution,
   'Tab C VND exceeds surfaces 35mm wide-angle CPL/VND X-pattern caution'
 );
-var customLens24 = JSON.parse(JSON.stringify(gearJson));
+var customLens24 = JSON.parse(JSON.stringify(gearCpl125));
 customLens24.lens.focal_mm = [24, 70];
 var resLens24 = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 15, profile: 'slog3' }, customLens24);
 assert(
@@ -1527,7 +1534,7 @@ assert(
     iso: 800,
     selectedFNumber: 2.8
   }, gearJson);
-  assert(optIndoorVideo.lookRecipe.indexOf('VND 최소 구간') !== -1, 'optimizeColorZoneExposure reports VND 최소 구간 for indoor EV8 video_slog3');
+  assert(optIndoorVideo.lookRecipe.indexOf('VND 2.4스톱') !== -1, 'optimizeColorZoneExposure: indoor EV8 S-Log3 needs VND 2.4 stops (dial = total, measured)');
   assert(
     indexHtml.indexOf('id="meter-iso-quick"') !== -1 &&
     indexHtml.indexOf('id="btn-meter-iso-more"') === -1 &&
@@ -1756,6 +1763,15 @@ assert(
   });
   assert(appJs.indexOf('return Math.round((dial + state.cplStops) * 100) / 100;') !== -1, 'VND total = dial + CPL');
   assert(gearJson.filter.vnd_stops_approx[0] === 1.5 && gearJson.filter.vnd_stops_approx[1] === 5, 'gear: VND 1.5–5 stops');
+})();
+
+// 37. v30 — wall test (DSC01307 dial 1.5 vs DSC01308 bare): loss 1.45 ± 0.25 → CPL already inside the dial
+(function () {
+  var lossSettings = Calc.ev100(8, 5, 100, 0) - Calc.ev100(8, 13, 100, 0);
+  assert(Math.abs(lossSettings + 0.111 - 1.5) < 0.25, 'wall test: measured dial-1.5 loss ≈ 1.5 stops (not 2.75)');
+  assert(gearJson.filter.cpl_stops.default === 0, 'gear: CPL extra loss default 0');
+  assert(appJs.indexOf("saved.cplModel !== 'dial-total-measured'") !== -1 && appJs.indexOf("cplModel: 'dial-total-measured'") !== -1, 'app: old dial+CPL saves migrated once');
+  assert(indexHtml.indexOf('data-mnd="1.25"') === -1, 'meter: no separate CPL-only chip (CPL is part of the VND)');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');

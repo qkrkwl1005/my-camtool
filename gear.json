@@ -189,11 +189,11 @@
     ],
     "combined_with_cpl": true,
     "cpl_stops": {
-      "min": 1.0,
-      "max": 1.5,
-      "default": 1.25,
-      "verified": false,
-      "note": "CPL 추가 감광량은 제조사 미확인 — 약 1~1.5스톱(확인 필요)으로 계산"
+      "min": 0,
+      "max": 0.25,
+      "default": 0,
+      "verified": true,
+      "note": "실측 2026-12-09: 다이얼 1.5에서 맨렌즈 대비 총 1.45±0.25스톱 — 2-in-1 구조라 CPL 감광이 다이얼 눈금에 이미 포함됨. 추가 감광 0으로 계산"
     },
     "lighting": "자연광만 (조명·반사판 없음)",
     "vnd_stops_approx": [

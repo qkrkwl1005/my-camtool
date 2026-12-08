@@ -196,6 +196,7 @@
       localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({
         setupMode: state.setupMode,
         cplStops: state.cplStops,
+        cplModel: 'dial-total-measured',
         video: state.video,
         sharp: sharpCopy,
         backlight: state.backlight,
@@ -257,6 +258,19 @@
       if (saved.calc) Object.assign(state.calc, saved.calc);
       if (saved.tools && typeof saved.tools === 'object') Object.assign(state.tools, saved.tools);
       if (saved.meter) Object.assign(state.meter, saved.meter);
+      // v30: wall test showed the H&Y NOVA dial already includes the CPL loss. Convert saved "dial + CPL" totals.
+      if (saved.cplModel !== 'dial-total-measured') {
+        var oldCpl = typeof saved.cplStops === 'number' ? saved.cplStops : 1.25;
+        var toDial = function (nd) {
+          nd = Number(nd) || 0;
+          if (oldCpl > 0.05 && nd > oldCpl + 1.2) return Math.max(1.5, Math.min(5, Math.round((nd - oldCpl) * 2) / 2));
+          if (oldCpl > 0.05 && Math.abs(nd - oldCpl) < 0.06) return 0;
+          return nd;
+        };
+        state.meter.ndStops = toDial(state.meter.ndStops);
+        if (typeof state.meter.refFilterStops === 'number') state.meter.refFilterStops = toDial(state.meter.refFilterStops);
+        state.cplStops = GEAR.filter.cpl_stops.default;
+      }
     } catch (e) {}
   }
 
@@ -1890,7 +1904,7 @@
       ['조리개 · 회절 한계', 'f/' + GEAR.lens.aperture.max + '~f/' + GEAR.lens.aperture.min + ' · 회절 주의 f/' + diff + ' 초과'],
       ['최소 초점 거리', '35mm 0.22m · 100mm 0.65m (중간 구간 추정)'],
       ['보유 필터', GEAR.filter.name],
-      ['필터 감광량', 'VND 1.6~5.0스톱 + CPL 약 1~1.5스톱 (확인 필요)'],
+      ['필터 감광량', 'VND 다이얼 1.5~5스톱 (CPL 포함 — 다이얼 1.5 실측 1.45±0.25스톱)'],
       ['ISO 범위', '사진 ' + GEAR.camera.iso_photo.native.join('~') + ' (확장 ' + GEAR.camera.iso_photo.extended.join('~') + ') · 영상 ' + GEAR.camera.iso_video.native.join('~') + ' (확장 ~' + GEAR.camera.iso_video.extended[1] + ') · ISO AUTO 기본 ' + GEAR.camera.iso_photo.auto_default.join('~')],
       ['손떨림 보정', '바디 5축 ' + GEAR.camera.ibis_stops.value + '스톱 (CIPA) · 렌즈 OIS 없음 → 바디가 전부 담당 · 영상 Active/Standard/Off'],
       ['측광 · AF', GEAR.camera.metering_ev.zones + '분할 측광 EV ' + GEAR.camera.metering_ev.range.join('~') + ' · AF EV ' + GEAR.camera.af.low_light_ev + '까지'],
@@ -3113,10 +3127,10 @@
     }
     lastNdOptionsKey = key;
     var html = '<option value="0">없음 (0스톱)</option>' +
-      (state.cplStops > 0.05 ? '<option value="' + state.cplStops + '">CPL만 (약 ' + state.cplStops + '스톱, 확인 필요)</option>' : '');
+      (state.cplStops > 0.05 ? '<option value="' + state.cplStops + '">CPL 추가 감광만 (약 ' + state.cplStops + '스톱)</option>' : '');
     VND_DIAL_MARKS.forEach(function (d) {
       var t = vndTotalStops(d);
-      html += '<option value="' + t + '">VND 다이얼 ' + d + ' + CPL (약 ' + t + '스톱)</option>';
+      html += '<option value="' + t + '">VND 다이얼 ' + d + (state.cplStops > 0.05 ? ' + CPL (약 ' + t + '스톱)' : ' (' + t + '스톱)') + '</option>';
     });
     sel.innerHTML = html;
     sel.value = String(state.meter.ndStops);
