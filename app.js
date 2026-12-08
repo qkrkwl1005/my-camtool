@@ -3111,71 +3111,25 @@
     }, 350);
   }
 
-  // True when a canvas is (almost) pure black — e.g. a failed iOS decode of a huge/HDR photo.
-  function isCanvasBlank(canvas) {
-    try {
-      var t = document.createElement('canvas');
-      t.width = 24;
-      t.height = 24;
-      var tctx = t.getContext('2d');
-      tctx.drawImage(canvas, 0, 0, 24, 24);
-      var d = tctx.getImageData(0, 0, 24, 24).data;
-      for (var i = 0; i < d.length; i += 4) {
-        if (d[i] > 6 || d[i + 1] > 6 || d[i + 2] > 6) return false;
-      }
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
   function loadMeterPhotoFile(file) {
     if (!file) return;
     stopMeterCamera();
-    var drawPhotoUrl = function (imgUrl, revokeAfter, blob) {
+    var drawPhotoUrl = function (imgUrl, revokeAfter) {
       var img = new Image();
       img.onload = function () {
         var freeze = $('meter-freeze-canvas');
         var video = $('meter-video');
-        var finish = function () {
-          if (video) video.hidden = true;
-          if (revokeAfter) URL.revokeObjectURL(imgUrl);
-          afterPhotoDrawn();
-        };
-        if (!freeze) { finish(); return; }
-        var maxSide = 1440;
-        var nw = img.naturalWidth || 800;
-        var nh = img.naturalHeight || 600;
-        var scale = Math.min(1, maxSide / Math.max(nw, nh));
-        freeze.width = Math.max(1, Math.round(nw * scale));
-        freeze.height = Math.max(1, Math.round(nh * scale));
-        var fctx = freeze.getContext('2d');
-        // iPhone 24/48MP and HDR photos can draw as pure black on iOS Safari canvas.
-        // Draw, check, and fall back to a downscaled ImageBitmap decode.
-        try { fctx.drawImage(img, 0, 0, freeze.width, freeze.height); } catch (e) {}
-        freeze.hidden = false;
-        if (!isCanvasBlank(freeze) || !blob || !window.createImageBitmap) {
-          if (isCanvasBlank(freeze)) showToast('사진을 화면에 그리지 못했어요 — 스크린샷이나 다른 사진으로 시도해 주세요');
-          finish();
-          return;
+        if (freeze) {
+          var maxSide = 1440;
+          var scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          freeze.width = Math.max(1, Math.round((img.naturalWidth || 800) * scale));
+          freeze.height = Math.max(1, Math.round((img.naturalHeight || 600) * scale));
+          var fctx = freeze.getContext('2d');
+          fctx.drawImage(img, 0, 0, freeze.width, freeze.height);
+          freeze.hidden = false;
         }
-        var tryBitmap = function (opts) {
-          return opts ? createImageBitmap(blob, opts) : createImageBitmap(blob);
-        };
-        tryBitmap({ resizeWidth: freeze.width, resizeHeight: freeze.height, resizeQuality: 'high' })
-          .catch(function () { return tryBitmap(null); })
-          .then(function (bmp) {
-            fctx.clearRect(0, 0, freeze.width, freeze.height);
-            fctx.drawImage(bmp, 0, 0, freeze.width, freeze.height);
-            if (bmp.close) bmp.close();
-          })
-          .catch(function () {})
-          .then(function () {
-            if (isCanvasBlank(freeze)) showToast('사진을 화면에 그리지 못했어요 — 스크린샷이나 다른 사진으로 시도해 주세요');
-            finish();
-          });
-      };
-      var afterPhotoDrawn = function () {
+        if (video) video.hidden = true;
+        if (revokeAfter) URL.revokeObjectURL(imgUrl);
         state.meter.active = 'photo';
         state.meter.locked = true;
         state.meter.normX = 0.5;
@@ -3219,19 +3173,19 @@
           }
           if (parsed.format === 'arw' && parsed.exif.embeddedJpeg) {
             var jBlob = new Blob([bytes.subarray(parsed.exif.embeddedJpeg.offset, parsed.exif.embeddedJpeg.offset + parsed.exif.embeddedJpeg.length)], { type: 'image/jpeg' });
-            drawPhotoUrl(URL.createObjectURL(jBlob), true, jBlob);
+            drawPhotoUrl(URL.createObjectURL(jBlob), true);
             return;
           }
         } else {
           showToast('이 사진엔 노출 정보가 없어요 — 아래에서 장면 밝기를 골라 주세요');
           openMeterAnchorDrawer();
         }
-        drawPhotoUrl(URL.createObjectURL(file), true, file);
+        drawPhotoUrl(URL.createObjectURL(file), true);
       }).catch(function () {
-        drawPhotoUrl(URL.createObjectURL(file), true, file);
+        drawPhotoUrl(URL.createObjectURL(file), true);
       });
     } else {
-      drawPhotoUrl(URL.createObjectURL(file), true, file);
+      drawPhotoUrl(URL.createObjectURL(file), true);
     }
   }
 
