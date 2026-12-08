@@ -8,57 +8,214 @@
   'use strict';
 
   var DEFAULT_GEAR = {
-    camera: {
-      name: 'Sony a7C II (ILCE-7CM2)',
-      sensor_mm: { w: 35.9, h: 23.9, src: 'https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html' },
-      resolution_px: { w: 7008, h: 4672, src: 'https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html' },
-      iso_photo: { native: [100, 51200], extended: [50, 204800], src: 'https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html' },
-      iso_video: { native: [100, 51200], extended: [50, 102400], src: 'https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html' },
-      slog3_min_iso: { value: 800, verified: false, note: 'Commonly reported for this 33MP sensor family (a7 IV); not confirmed from an official spec page' },
-      shutter: {
-        mechanical: ['1/4000', '30'],
-        electronic: ['1/8000', '30'],
-        movie: ['1/8000', '1'],
-        src: 'https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html'
+    "camera": {
+      "name": "Sony a7C II (ILCE-7CM2)",
+      "sensor_mm": {
+        "w": 35.9,
+        "h": 23.9,
+        "src": "https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html"
       },
-      video_modes: [
-        { name: '4K 24/25/30p full-width (7K oversampled)', crop: 1.0 },
-        { name: '4K 50/60p Super35', crop: 1.5 },
-        { name: 'FHD 120p', crop: 1.0 }
+      "resolution_px": {
+        "w": 7008,
+        "h": 4672,
+        "src": "https://bhphotovideo.com/c/product/1784818-REG/sony_a7c_ii_mirrorless_camera.html"
+      },
+      "iso_photo": {
+        "native": [
+          100,
+          51200
+        ],
+        "extended": [
+          50,
+          204800
+        ],
+        "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec",
+        "auto_default": [
+          100,
+          12800
+        ]
+      },
+      "iso_video": {
+        "native": [
+          100,
+          51200
+        ],
+        "extended": [
+          100,
+          102400
+        ],
+        "auto_default": [
+          100,
+          12800
+        ],
+        "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+      },
+      "slog3_min_iso": {
+        "value": 800,
+        "verified": false,
+        "note": "Commonly reported for this 33MP sensor family (a7 IV); not confirmed from an official spec page"
+      },
+      "shutter": {
+        "mechanical": [
+          "1/4000",
+          "30"
+        ],
+        "electronic": [
+          "1/8000",
+          "30"
+        ],
+        "movie": [
+          "1/8000",
+          "1"
+        ],
+        "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec",
+        "bulb": true,
+        "flash_sync": "1/160"
+      },
+      "video_modes": [
+        {
+          "name": "4K 24/25/30p full-width (7K oversampled)",
+          "crop": 1.0
+        },
+        {
+          "name": "4K 50/60p Super35",
+          "crop": 1.5
+        },
+        {
+          "name": "FHD 120p",
+          "crop": 1.0
+        }
       ],
-      video_modes_src: 'https://camerahitech.com/2026/11/sony-a7c-ii-review-2026',
-      ibis_stops: { value: 7, src: 'https://aperturenotes.com/articles/sony-a7c-ii' },
-      active_stabilization_crop: { value: null, verified: false, note: 'Active mode adds a slight crop; exact factor not published here — do not hardcode' }
-    },
-    lens: {
-      name: 'Tamron 35-100mm F/2.8 Di III VXD (A078)',
-      focal_mm: [35, 100],
-      aperture: { max: 2.8, min: 22, constant: true },
-      blades: 9,
-      min_focus_m: { '35': 0.22, '100': 0.65, between: 'not published — app must interpolate and label it as an estimate' },
-      max_magnification: { '35': '1:3.3', '100': '1:5.9' },
-      filter_mm: 67,
-      weight_g: 565,
-      ois: false,
-      src: 'https://tamron.com/global/consumer/lenses/a078/spec.html'
-    },
-    filter: {
-      name: 'H&Y HD NOVA 가변 ND3-32 + CPL 슬림 (67mm)',
-      size_mm: 67,
-      vnd_factor: [3, 32],
-      combined_with_cpl: true,
-      cpl_stops: {
-        min: 1.0,
-        max: 1.5,
-        default: 1.25,
-        verified: false,
-        note: 'CPL 추가 감광량은 제조사 미확인 — 약 1~1.5스톱(확인 필요)으로 계산'
+      "video_modes_src": "https://camerahitech.com/2026/11/sony-a7c-ii-review-2026",
+      "ibis_stops": {
+        "value": 7,
+        "cipa": true,
+        "note": "CIPA, pitch/yaw, tested with FE 50mm F1.2 GM. Tamron A078 has no OIS, so body IBIS does all stabilization. Movie: Active/Standard/Off.",
+        "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
       },
-      lighting: '자연광만 (조명·반사판 없음)'
+      "active_stabilization_crop": {
+        "value": null,
+        "verified": false,
+        "note": "Active mode adds a slight crop; exact factor not published here — do not hardcode"
+      },
+      "metering_ev": {
+        "range": [
+          -3,
+          20
+        ],
+        "zones": 1200,
+        "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+      },
+      "af": {
+        "low_light_ev": -4,
+        "recognition": [
+          "Human",
+          "Animal",
+          "Bird",
+          "Insect",
+          "Car",
+          "Train",
+          "Airplane"
+        ],
+        "movie_extras": [
+          "Focus Map",
+          "AF Assist",
+          "Breathing Compensation"
+        ],
+        "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+      },
+      "burst_fps": {
+        "value": 10,
+        "mode": "Hi+",
+        "raw_buffer": 44,
+        "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+      },
+      "clear_image_zoom": {
+        "photo": 2.0,
+        "movie_4k": 1.5,
+        "movie_hd": 2.0,
+        "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+      },
+      "memory_slots": {
+        "body": 3,
+        "card": 4,
+        "note": "Body 1/2/3 per Still/Movie/S&Q mode via mode dial; M1-M4 need a memory card",
+        "src": "https://helpguide.sony.net/ilc/2360/v1/en/contents/0413_setting_memory.html"
+      },
+      "battery": {
+        "model": "NP-FZ100",
+        "cipa_shots_evf": 530,
+        "movie_continuous_min": 165,
+        "src": "https://www.sony.co.uk/interchangeable-lens-cameras/products/ilce-7cm2/spec"
+      }
     },
-    defaults: {
-      coc_mm: 0.03,
-      coc_note: 'Standard full-frame circle of confusion; user can change it'
+    "lens": {
+      "name": "Tamron 35-100mm F/2.8 Di III VXD (A078)",
+      "focal_mm": [
+        35,
+        100
+      ],
+      "aperture": {
+        "max": 2.8,
+        "min": 22,
+        "constant": true
+      },
+      "blades": 9,
+      "min_focus_m": {
+        "35": 0.22,
+        "100": 0.65,
+        "between": "not published — app must interpolate and label it as an estimate"
+      },
+      "max_magnification": {
+        "35": "1:3.3",
+        "100": "1:5.9"
+      },
+      "filter_mm": 67,
+      "weight_g": 565,
+      "ois": false,
+      "src": "https://www.tamron.com/global/consumer/lenses/a078/spec.html",
+      "weather_resistant": true,
+      "fluorine_coating": true,
+      "angle_of_view_deg": [
+        63.43,
+        24.42
+      ],
+      "camera_features": [
+        "Fast Hybrid AF",
+        "Eye AF",
+        "Direct Manual Focus (DMF)",
+        "In-camera Lens Correction",
+        "AF Assist"
+      ],
+      "lens_utility": "TAMRON Lens Utility (smartphone/PC) for custom functions"
+    },
+    "filter": {
+      "name": "H&Y HD NOVA 가변 ND3-32 + CPL 슬림 (67mm)",
+      "size_mm": 67,
+      "vnd_factor": [
+        3,
+        32
+      ],
+      "combined_with_cpl": true,
+      "cpl_stops": {
+        "min": 1.0,
+        "max": 1.5,
+        "default": 1.25,
+        "verified": false,
+        "note": "CPL 추가 감광량은 제조사 미확인 — 약 1~1.5스톱(확인 필요)으로 계산"
+      },
+      "lighting": "자연광만 (조명·반사판 없음)",
+      "vnd_stops_approx": [
+        1.5,
+        5
+      ],
+      "cpl_independent_lock": true,
+      "notes": "CPL built into the same magnetic filter, rotated separately with a lock; front element one size larger to reduce vignetting",
+      "src": "https://www.cined.com/hy-nova-series-hd-magnetic-variable-nd3-32-cpl-filter-kit-announced/"
+    },
+    "defaults": {
+      "coc_mm": 0.03,
+      "coc_note": "Standard full-frame circle of confusion; user can change it"
     }
   };
 
@@ -3730,6 +3887,21 @@
     };
   }
 
+  // Slowest safe handheld shutter for the light meter. The Tamron A078 has no OIS, so only
+  // body IBIS helps; we credit it (IBIS_PRACTICAL_STOPS, estimate) only for static landscapes.
+  function meterShutterFloor(purpose, focalMm, gear) {
+    var g = getGear(gear);
+    var focal = Math.max(g.lens.focal_mm[0], Math.min(g.lens.focal_mm[1], Number(focalMm) || g.lens.focal_mm[0]));
+    var handheld = 1 / focal;
+    if (purpose === 'portrait') {
+      return { sec: Math.min(1 / 125, handheld), reason: '인물 움직임 방지 셔터' };
+    }
+    if (purpose === 'landscape') {
+      return { sec: handheld * Math.pow(2, IBIS_PRACTICAL_STOPS), reason: focal + 'mm 손떨림 한계(바디 IBIS 반영)' };
+    }
+    return { sec: handheld, reason: focal + 'mm 손떨림 한계(1/초점거리)' };
+  }
+
   function optimizeColorZoneExposure(opts, gear) {
     var o = opts || {};
     var g = getGear(gear);
@@ -3800,6 +3972,58 @@
       focalMm: o.focalMm
     }, g);
 
+    // Handheld guard: when the chosen shutter is slower than a safe handheld speed,
+    // raise ISO (like ISO AUTO) instead of headlining an unusable shutter. Off on a tripod.
+    var autoIso = null;
+    if (formatId !== 'video_slog3' && !o.tripod) {
+      var floorInfo = meterShutterFloor(purpose, o.focalMm, g);
+      var selRaw = ladder.selectedCombo.rawShutterSec;
+      if (isFinite(selRaw) && selRaw > floorInfo.sec * 1.12) {
+        var autoCap = (g.camera.iso_photo.auto_default || [100, 12800])[1];
+        var isoSteps = getIsoStepsForMode('photo', g).filter(function (v) { return v >= iso; });
+        var wantIso = iso * selRaw / floorInfo.sec;
+        var newIso = snapToStep(wantIso, isoSteps, 'ceil');
+        var stillSlow = false;
+        if (newIso === null || newIso > autoCap) {
+          newIso = Math.max(iso, autoCap);
+          stillSlow = true;
+        }
+        if (newIso > iso) {
+          ladder = computeZoneExposureLadder({
+            anchorEv: anchorEv,
+            spotDeltaEv: idealDeltaEv + ettrShift,
+            targetZone: targetZone,
+            highlightTargetZone: effectiveTargetZone,
+            evComp: o.evComp,
+            iso: newIso,
+            ndStops: ndStops,
+            shutterMode: o.shutterMode,
+            selectedFNumber: ladder.selectedCombo.fNumber,
+            purpose: purpose,
+            focalMm: o.focalMm
+          }, g);
+        }
+        stillSlow = stillSlow && ladder.selectedCombo.rawShutterSec > floorInfo.sec * 1.12;
+        autoIso = {
+          fromIso: iso,
+          toIso: ladder.iso,
+          floorSec: floorInfo.sec,
+          floorLabel: formatShutter(floorInfo.sec),
+          reason: floorInfo.reason,
+          stillSlow: stillSlow
+        };
+        if (stillSlow) {
+          status = 'err';
+          headline = '손으로는 흔들림 (삼각대 필요)';
+          advice = 'ISO ' + ladder.iso + '까지 올려도 ' + floorInfo.reason + ' ' + autoIso.floorLabel + '보다 느립니다. 삼각대·밝은 곳·f/2.8 개방을 쓰세요.';
+        } else {
+          if (status === 'ok') status = 'warn';
+          headline = '손떨림 방지 ISO ' + iso + '→' + ladder.iso;
+          advice = floorInfo.reason + ' ' + autoIso.floorLabel + ' 이상을 지키려고 ISO를 올렸습니다. 삼각대를 쓰면 ‘삼각대’를 켜면 ISO ' + iso + '에서 느린 셔터로 찍어요.' + (advice ? ' ' + advice : '');
+        }
+      }
+    }
+
     // Creative Look / Picture Profile recipe
     var lookRecipe = '';
     var videoInfo = null;
@@ -3860,6 +4084,7 @@
       stopDiff: stopDiff,
       lookRecipe: lookRecipe,
       videoInfo: videoInfo,
+      autoIso: autoIso,
       ladder: ladder
     };
   }
@@ -4196,6 +4421,7 @@
     var prof = CHECKLIST_PROFILES.filter(function (p) { return p.id === profileId; })[0] || CHECKLIST_PROFILES[0];
     var slog3Iso = g.camera.slog3_min_iso.value;
     var minSs = c.isoAutoMinSsLabel || '1/250초';
+    var isoAutoRange = (g.camera.iso_photo.auto_default || [100, 12800]).join('~');
     var items = [];
     function add(key, label, value, why) { items.push({ path: MENU_PATHS[key] || key, label: label, value: value, why: why || '' }); }
 
@@ -4204,10 +4430,11 @@
       add('file_format', '파일 형식', 'RAW + JPEG', 'RAW로 하늘·암부를 살리고 JPEG는 바로 공유.');
       if (prof.id === 'still1') {
         items.push({ path: '모드 다이얼', label: '노출 모드', value: 'A (조리개 우선) · f/2.8', why: '배경 흐림 최대. 노출은 얼굴 기준.' });
-        add('iso_auto_min_ss', 'ISO AUTO 최저 셔터', minSs, '인물 미세 움직임 방지 (움직임 셔터 계산값).');
+        add('iso_auto_min_ss', 'ISO AUTO 최저 셔터', minSs, '인물 미세 움직임 방지 (움직임 셔터 계산값). ISO AUTO 범위는 ' + isoAutoRange + ' 그대로 두면 노이즈 한계 안.');
         add('subject_recog', '피사체 인식', '켬 · 사람(Human)', '눈 AF로 f/2.8 얕은 심도에서도 초점 유지.');
         add('focus_area', '초점 영역', 'Wide 또는 Zone', '인식 AF가 얼굴을 찾도록 넓게.');
         add('creative_look', 'Creative Look', c.creativeLook || 'ST 또는 FL', '사진 코치 추천값이 있으면 그걸로.');
+        add('steadyshot', '손떨림 보정', '켬', 'Tamron 35-100은 렌즈 OIS가 없어 바디 IBIS(' + g.camera.ibis_stops.value + '스톱, CIPA)가 전부 담당.');
       } else if (prof.id === 'still2') {
         items.push({ path: '모드 다이얼', label: '노출 모드', value: 'A · f/8 · ISO 100', why: '풍경 화질 최적 (f/11 넘으면 회절).' });
         add('focus_area', '초점 영역', 'Spot 또는 MF', '둘다 선명 탭의 초점 거리에 맞추기.');
@@ -4216,8 +4443,8 @@
       } else {
         items.push({ path: '모드 다이얼', label: '노출 모드', value: 'M + ISO AUTO 또는 S', why: '셔터를 고정하고 밝기는 ISO가 맞춤.' });
         add('iso_auto_min_ss', 'ISO AUTO 최저 셔터', minSs, '움직임 셔터 계산값.');
-        items.push({ path: '초점 모드 / 드라이브', label: 'AF · 연사', value: 'AF-C · 연속 촬영 Hi', why: '움직임은 여러 장 중 고르는 게 확실.' });
-        add('subject_recog', '피사체 인식', '켬 · 사람 또는 동물', '아이·반려동물 눈 추적.');
+        items.push({ path: '초점 모드 / 드라이브', label: 'AF · 연사', value: 'AF-C · 연속 촬영 Hi+', why: '최대 ' + g.camera.burst_fps.value + '연사 · RAW 버퍼 약 ' + g.camera.burst_fps.raw_buffer + '장이라 짧게 끊어 찍기.' });
+        add('subject_recog', '피사체 인식', '켬 · 사람 또는 동물', '아이·반려동물 눈 추적 (새·곤충·차·기차·비행기도 지원).');
         add('shutter_type', '셔터 방식', 'Auto (기계식 우선)', '전자 셔터는 빠른 동체에서 왜곡(롤링) 가능.');
       }
     } else {
@@ -4233,7 +4460,8 @@
       add('zebra', '지브라', isCine ? '켬 · 100+ (하늘) / 70 (피부)' : '켬 · 94+ (하늘 경고)', isCine ? '' : '피부는 +1~+1.7 EV 밝게 (ETTR).');
       if (c.videoHeadline) items.push({ path: 'H&Y VND 다이얼', label: 'ND (지금 세팅 탭 값)', value: c.videoHeadline, why: '세팅 탭에서 계산한 현재 장면 기준.' });
       add('steadyshot', '손떨림 보정', '걸으면 Active · 서 있으면 Standard', 'Active는 화각이 약간 좁아짐.');
-      add('subject_recog', '피사체 인식', '켬 · 사람', '인터뷰·브이로그 얼굴 추적.');
+      add('subject_recog', '피사체 인식', '켬 · 사람', '인터뷰·브이로그 얼굴 추적. 터치로 초점 옮길 땐 Focus Map·AF Assist도 유용.');
+      if (fps === 24) items.push({ path: 'Clear Image Zoom (줌 버튼/메뉴)', label: '더 당기고 싶을 때', value: '4K에서 최대 ' + g.camera.clear_image_zoom.movie_4k + '×', why: '100mm → 약 150mm 화각, 화질 손실 적음.' });
     }
     items.push({ path: MENU_PATHS.memory, label: '메모리 저장', value: '번호 ' + prof.slot.slice(-1) + '에 등록', why: '다이얼을 ' + prof.dial + '에 두고 모드 다이얼 ' + prof.slot.slice(-1) + '로 불러옵니다. 카드 M1~M4는 메모리 카드가 있어야 함.' });
     return { profile: prof, items: items };
@@ -4392,6 +4620,7 @@
     SUBJECT_MOTION_PRESETS: SUBJECT_MOTION_PRESETS,
     IBIS_PRACTICAL_STOPS: IBIS_PRACTICAL_STOPS,
     solveMotionShutter: solveMotionShutter,
+    meterShutterFloor: meterShutterFloor,
     LONG_EXPOSURE_TARGETS: LONG_EXPOSURE_TARGETS,
     solveLongExposure: solveLongExposure,
     MENU_PATHS: MENU_PATHS,

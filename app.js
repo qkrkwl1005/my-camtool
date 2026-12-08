@@ -214,7 +214,8 @@
           iso: state.meter.iso,
           shutterMode: state.meter.shutterMode,
           ndStops: state.meter.ndStops,
-          purpose: state.meter.purpose
+          purpose: state.meter.purpose,
+          tripod: !!state.meter.tripod
         }
       }));
     } catch (e) {}
@@ -357,6 +358,7 @@
     msgEl.textContent = msg;
     toastUndoFn = typeof undoFn === 'function' ? undoFn : null;
     if (undoBtn) undoBtn.hidden = !toastUndoFn;
+    toast.classList.toggle('is-top', state.view === 'meter');
     toast.classList.add('is-open');
     toastTimer = setTimeout(function () {
       toast.classList.remove('is-open');
@@ -1878,7 +1880,17 @@
       ['조리개 · 회절 한계', 'f/' + GEAR.lens.aperture.max + '~f/' + GEAR.lens.aperture.min + ' · 회절 주의 f/' + diff + ' 초과'],
       ['최소 초점 거리', '35mm 0.22m · 100mm 0.65m (중간 구간 추정)'],
       ['보유 필터', GEAR.filter.name],
-      ['필터 감광량', 'VND 1.6~5.0스톱 + CPL 약 1~1.5스톱 (확인 필요)']
+      ['필터 감광량', 'VND 1.6~5.0스톱 + CPL 약 1~1.5스톱 (확인 필요)'],
+      ['ISO 범위', '사진 ' + GEAR.camera.iso_photo.native.join('~') + ' (확장 ' + GEAR.camera.iso_photo.extended.join('~') + ') · 영상 ' + GEAR.camera.iso_video.native.join('~') + ' (확장 ~' + GEAR.camera.iso_video.extended[1] + ') · ISO AUTO 기본 ' + GEAR.camera.iso_photo.auto_default.join('~')],
+      ['손떨림 보정', '바디 5축 ' + GEAR.camera.ibis_stops.value + '스톱 (CIPA) · 렌즈 OIS 없음 → 바디가 전부 담당 · 영상 Active/Standard/Off'],
+      ['측광 · AF', GEAR.camera.metering_ev.zones + '분할 측광 EV ' + GEAR.camera.metering_ev.range.join('~') + ' · AF EV ' + GEAR.camera.af.low_light_ev + '까지'],
+      ['피사체 인식', GEAR.camera.af.recognition.join(' · ')],
+      ['연사 · 버퍼', 'Hi+ ' + GEAR.camera.burst_fps.value + '연사 · RAW 약 ' + GEAR.camera.burst_fps.raw_buffer + '장'],
+      ['Clear Image Zoom', '사진 ' + GEAR.camera.clear_image_zoom.photo + '× · 4K 영상 ' + GEAR.camera.clear_image_zoom.movie_4k + '× (100mm → 약 150~200mm 화각)'],
+      ['메모리 등록', '바디 1·2·3 (사진·영상 따로) · 카드 M1~M4'],
+      ['배터리', GEAR.camera.battery.model + ' · 약 ' + GEAR.camera.battery.cipa_shots_evf + '장(CIPA) · 영상 연속 약 ' + GEAR.camera.battery.movie_continuous_min + '분'],
+      ['렌즈 특징', '방진방적 · 불소 코팅 · 9엽 원형 조리개 · DMF · 렌즈 보정 지원 · TAMRON Lens Utility'],
+      ['필터 구조', 'CPL 일체형(따로 돌리고 잠금) · 자석식 · 광각 비네팅 줄이려 앞 유리 한 치수 큼']
     ];
     box.innerHTML = rows.map(function (r) {
       return '<div class="gear-row"><span class="gear-k">' + esc(r[0]) + '</span><span class="gear-v">' + esc(r[1]) + '</span></div>';
@@ -2982,6 +2994,18 @@
     });
   }
 
+  function openMeterAnchorDrawer() {
+    setTimeout(function () {
+      var d = $('meter-anchor-drawer');
+      if (!d) return;
+      d.open = true;
+      d.classList.remove('is-flash');
+      void d.offsetWidth;
+      d.classList.add('is-flash');
+      if (d.scrollIntoView) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 350);
+  }
+
   function loadMeterPhotoFile(file) {
     if (!file) return;
     stopMeterCamera();
@@ -3038,7 +3062,8 @@
             }
             showToast('EXIF 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 자동 보정됨');
           } else {
-            showToast('노출 정보(EXIF)를 못 읽었어요 — 기준 EV를 직접 골라 주세요');
+            showToast('이 사진엔 노출 정보가 없어요 — 아래에서 장면 밝기를 골라 주세요');
+            openMeterAnchorDrawer();
           }
           if (parsed.format === 'arw' && parsed.exif.embeddedJpeg) {
             var jBlob = new Blob([bytes.subarray(parsed.exif.embeddedJpeg.offset, parsed.exif.embeddedJpeg.offset + parsed.exif.embeddedJpeg.length)], { type: 'image/jpeg' });
@@ -3046,7 +3071,8 @@
             return;
           }
         } else {
-          showToast('노출 정보(EXIF)가 없는 사진이에요 — 기준 EV를 직접 골라 주세요');
+          showToast('이 사진엔 노출 정보가 없어요 — 아래에서 장면 밝기를 골라 주세요');
+          openMeterAnchorDrawer();
         }
         drawPhotoUrl(URL.createObjectURL(file), true);
       }).catch(function () {
@@ -3115,6 +3141,11 @@
     document.querySelectorAll('#meter-iso-quick .chip[data-miso]').forEach(function (c) {
       c.classList.toggle('active', Number(c.getAttribute('data-miso')) === state.meter.iso);
     });
+    var tripodBtn = $('btn-meter-tripod');
+    if (tripodBtn) {
+      tripodBtn.classList.toggle('active', !!state.meter.tripod);
+      tripodBtn.setAttribute('aria-pressed', state.meter.tripod ? 'true' : 'false');
+    }
     var coachCalBtn = $('btn-meter-cal-coach');
     if (coachCalBtn) {
       coachCalBtn.hidden = !(state.coach.loaded && state.coach.pixels);
@@ -3207,7 +3238,8 @@
       iso: m.iso,
       ndStops: m.ndStops,
       shutterMode: m.shutterMode,
-      selectedFNumber: effectivePrefF
+      selectedFNumber: effectivePrefF,
+      tripod: !!m.tripod
     }, GEAR);
 
     var preview = Calc.computeMeterPreviewCss({
@@ -3278,8 +3310,13 @@
       if (sel.needsElectronic && !opt.videoInfo) extra.push('전자셔터(1/8000) 전환 권장');
       if (sel.needsNd && !opt.videoInfo) extra.push('H&Y VND 감광 필요');
       if (sel.diffractionWarn) extra.push('f/' + opt.ladder.diffractionLimit + ' 초과 회절 주의');
-      if (sel.handheldCaution && !opt.videoInfo) extra.push((m.focalMm || guide.scene.preferredFocalMm) + 'mm 손떨림 주의');
-      advEl.textContent = (m.sceneId !== 'standard' ? guide.scene.tip + ' ' : opt.advice) + ' [' + extra.join(' / ') + ']';
+      if (sel.handheldCaution && !opt.videoInfo && !opt.autoIso && !m.tripod) extra.push((m.focalMm || guide.scene.preferredFocalMm) + 'mm 손떨림 주의');
+      if (m.tripod && !opt.videoInfo) extra.push('삼각대 모드 · 손떨림 보정(SteadyShot) 끄기');
+      var filterIndoor = m.ndStops > 0 && opt.ladder.targetEv100 < 11;
+      var lead = (m.sceneId !== 'standard' ? guide.scene.tip + ' ' : '') + opt.advice;
+      if (filterIndoor) lead = '⚠️ 필터가 ' + m.ndStops + '스톱 빛을 깎고 있어요. 이 밝기에선 앞 필터를 ‘없음’으로 빼세요. ' + lead;
+      advEl.textContent = lead + ' [' + extra.join(' / ') + ']';
+      advEl.classList.toggle('is-alert', !!(filterIndoor || (opt.autoIso && opt.autoIso.stillSlow)));
     }
 
     var scaleEl = $('meter-zone-scale');
@@ -3310,7 +3347,7 @@
         if (opt.videoInfo) {
           var vCheck = Calc.solveVideoNd({ fps: 24, fNumber: c.fNumber, profile: 'slog3', baseIso: m.iso, sceneEv: opt.ladder.targetEv100 }, GEAR);
           if (vCheck && vCheck.myVnd && vCheck.myVnd.status === 'in_range') {
-            sText = '1/50·ND' + vCheck.myVnd.dialStops.toFixed(1);
+            sText = '1/50·VND ' + vCheck.myVnd.dialStops.toFixed(1) + '스톱';
             outCls = '';
           } else if (vCheck && vCheck.myVnd && vCheck.myVnd.status === 'none') {
             sText = '1/50·필터빼';
@@ -3345,7 +3382,7 @@
         meterTimerRemaining = meterTimerTarget;
         var tLbl = $('meter-timer-label');
         var tClk = $('meter-timer-clock');
-        if (tLbl) tLbl.textContent = '장노출 타이머 · ' + meterTimerTarget.toFixed(1) + '초 (ND' + m.ndStops + ')';
+        if (tLbl) tLbl.textContent = '장노출 타이머 · ' + meterTimerTarget.toFixed(1) + '초 (필터 ' + m.ndStops + '스톱)';
         if (tClk) tClk.textContent = meterTimerRemaining.toFixed(1) + 's';
       }
     }
@@ -3472,7 +3509,8 @@
       iso: m.iso,
       ndStops: m.ndStops,
       shutterMode: m.shutterMode,
-      selectedFNumber: effectivePrefF
+      selectedFNumber: effectivePrefF,
+      tripod: !!m.tripod
     }, GEAR);
     var sel = opt.ladder.selectedCombo;
 
@@ -3748,6 +3786,16 @@
         sampleMeterNow();
         renderMeterView();
         showToast(p.label + ' 적용: ' + p.note);
+      });
+    }
+
+    var tripodToggle = $('btn-meter-tripod');
+    if (tripodToggle) {
+      tripodToggle.addEventListener('click', function () {
+        state.meter.tripod = !state.meter.tripod;
+        saveAppState();
+        renderMeterView();
+        showToast(state.meter.tripod ? '삼각대 모드: 느린 셔터 허용 (ISO 자동 상향 끔)' : '손으로 들고 찍기: 셔터가 느리면 ISO를 자동으로 올려요');
       });
     }
 

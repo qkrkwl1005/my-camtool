@@ -280,8 +280,8 @@ assert(warnElec.length === 0, '1/8000 on electronic shutter has no error');
 
 var warnIso50Movie = Calc.validateExposure({ fNumber: 2.8, shutterSec: 1 / 50, iso: 50, mode: 'movie' }, gearJson);
 assert(
-  warnIso50Movie.some(function (w) { return w.code === 'ISO_VIDEO_BELOW_NATIVE'; }),
-  'ISO 50 in movie triggers warning'
+  warnIso50Movie.some(function (w) { return w.code === 'ISO_BELOW_EXTENDED' && w.level === 'error'; }),
+  'ISO 50 in movie is an error (official movie ISO floor is 100)'
 );
 
 var dofTooClose = Calc.depthOfField(100, 2.8, 0.5, 0.03, gearJson);
@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v26'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
+assert(swJs.indexOf("'my-camtool-v27'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1658,9 +1658,32 @@ assert(
     indexHtml.indexOf('id="tool-checklist-drawer"') !== -1 &&
     indexHtml.indexOf('id="tool-backup-drawer"') !== -1 &&
     indexHtml.indexOf('id="sun-timeline-drawer"') !== -1 &&
-    indexHtml.indexOf('id="meter-snap-input" accept="image/*" capture="environment"') !== -1,
+    indexHtml.indexOf('id="meter-snap-input" accept="image/*,.heic,.HEIC"') !== -1 && indexHtml.indexOf('capture="environment"') === -1,
     'v26 tool drawers and meter snapshot input wired in index.html'
   );
+})();
+
+// 31. v27 — handheld guard (auto ISO), tripod mode, official gear facts
+(function () {
+  var dim = Calc.optimizeColorZoneExposure({ formatId: 'photo_raw', purpose: 'general', anchorEv: 8, iso: 100, focalMm: 35, spotA: { deltaEv: 0 } }, gearJson);
+  assert(dim.autoIso && dim.autoIso.toIso > 100 && dim.ladder.iso === dim.autoIso.toIso, 'meter: dim handheld scene raises ISO automatically');
+  assert(dim.ladder.selectedCombo.rawShutterSec <= (1 / 35) * 1.12, 'meter: raised ISO keeps shutter within 1/focal handheld limit');
+  var tri = Calc.optimizeColorZoneExposure({ formatId: 'photo_raw', purpose: 'general', anchorEv: 8, iso: 100, focalMm: 35, spotA: { deltaEv: 0 }, tripod: true }, gearJson);
+  assert(tri.autoIso === null && tri.ladder.iso === 100, 'meter: tripod mode keeps base ISO and allows slow shutter');
+  var dark = Calc.optimizeColorZoneExposure({ formatId: 'photo_raw', purpose: 'general', anchorEv: 1, iso: 100, focalMm: 100, spotA: { deltaEv: 0 } }, gearJson);
+  assert(dark.status === 'err' && dark.autoIso.stillSlow && dark.ladder.iso === gearJson.camera.iso_photo.auto_default[1], 'meter: too dark even at ISO AUTO max → tripod error');
+  var bright = Calc.optimizeColorZoneExposure({ formatId: 'photo_raw', purpose: 'general', anchorEv: 15, iso: 100, focalMm: 100, spotA: { deltaEv: 0 } }, gearJson);
+  assert(bright.autoIso === null, 'meter: bright scene needs no ISO raise');
+  var por = Calc.meterShutterFloor('portrait', 35, gearJson);
+  assertClose(por.sec, 1 / 125, 1e-9, 'meter floor: portrait uses 1/125');
+  var slog = Calc.optimizeColorZoneExposure({ formatId: 'video_slog3', purpose: 'general', anchorEv: 6, iso: 800, focalMm: 35, spotA: { deltaEv: 0 } }, gearJson);
+  assert(slog.autoIso === null, 'meter: video formats are not auto-ISO adjusted (shutter fixed by fps)');
+
+  assert(gearJson.camera.iso_video.extended[0] === 100 && gearJson.camera.iso_video.extended[1] === 102400, 'gear: official movie ISO range 100–102400');
+  assert(gearJson.camera.shutter.mechanical[0] === '1/4000' && gearJson.camera.shutter.electronic[0] === '1/8000', 'gear: official shutter limits');
+  assert(gearJson.camera.ibis_stops.value === 7 && gearJson.lens.ois === false, 'gear: 7-stop IBIS, lens has no OIS');
+  assert(gearJson.camera.memory_slots.body === 3 && gearJson.camera.memory_slots.card === 4, 'gear: memory 1/2/3 + M1–M4');
+  assert(Calc.getIsoStepsForMode('movie', gearJson)[0] === 100, 'movie ISO picker starts at 100');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
