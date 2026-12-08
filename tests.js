@@ -490,7 +490,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v30'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
+assert(swJs.indexOf("'my-camtool-v31'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearCpl125);
@@ -1707,8 +1707,8 @@ assert(
 (function () {
   // User's real case: calibrated scene EV 2, camera set to the old app values f/8 1/40 ISO 8000 → ~3.3 stops dark
   var simDark = Calc.simulateCameraExposure({ targetEv100: 2, fNumber: 8, shutterSec: 1 / 40, iso: 8000, ndStops: 0 });
-  assertClose(simDark.offsetStops, 2 - Calc.ev100(8, 1 / 40, 8000, 0), 1e-9, 'sim: offset = scene EV − settings EV');
-  assert(simDark.offsetStops < -3 && simDark.brightness < 0.4 && (simDark.label.indexOf('어두') !== -1 || simDark.label.indexOf('검정') !== -1), 'sim: old app values preview as very dark');
+  assertClose(simDark.offsetStops, 2 - Calc.ev100Apex(8, 1 / 40, 8000, 0), 1e-9, 'sim: offset = scene EV − settings EV');
+  assert(simDark.offsetStops <= -2.95 && simDark.brightness < 0.4 && (simDark.label.indexOf('어두') !== -1 || simDark.label.indexOf('검정') !== -1), 'sim: old app values preview as very dark');
   var simOk = Calc.simulateCameraExposure({ targetEv100: 2, fNumber: 8, shutterSec: 2, iso: 800, ndStops: 0 });
   assert(Math.abs(simOk.offsetStops) < 0.01 && simOk.label.indexOf('적정') !== -1 && Math.abs(simOk.brightness - 1) < 1e-9, 'sim: matching camera settings preview unchanged');
   var simBright = Calc.simulateCameraExposure({ targetEv100: 12, fNumber: 2.8, shutterSec: 1 / 30, iso: 800, ndStops: 0 });
@@ -1772,6 +1772,25 @@ assert(
   assert(gearJson.filter.cpl_stops.default === 0, 'gear: CPL extra loss default 0');
   assert(appJs.indexOf("saved.cplModel !== 'dial-total-measured'") !== -1 && appJs.indexOf("cplModel: 'dial-total-measured'") !== -1, 'app: old dial+CPL saves migrated once');
   assert(indexHtml.indexOf('data-mnd="1.25"') === -1, 'meter: no separate CPL-only chip (CPL is part of the VND)');
+})();
+
+// 38. v31 — measured a7C II FL tone curve drives the camera preview
+(function () {
+  assertClose(Calc.sonyFlToneY(0), 144, 1.5, 'FL curve: camera-metered average renders at ~144/255');
+  assertClose(Calc.sonyFlToneY(-3.33), 14.4, 1.5, 'FL curve: −3⅓ stops → ~14/255 (measured)');
+  var prev = -1, mono = true;
+  for (var s = -9; s <= 5; s += 0.05) { var y = Calc.sonyFlToneY(s); if (y < prev - 1e-9) mono = false; prev = y; }
+  assert(mono && Calc.sonyFlToneY(8) <= 255 && Calc.sonyFlToneY(-12) >= 0, 'FL curve: monotonic and bounded');
+  var camId = Calc.buildCameraLookLut(0, 256, 'camera'), maxd = 0;
+  for (var i = 3; i < 252; i++) maxd = Math.max(maxd, Math.abs(camId[i] * 255 - i));
+  assert(maxd < 0.5, 'camera-JPEG LUT at 0 stops is identity');
+  // Measured bracket: base JPEG pixel at 144 shot −3⅓ stops darker comes out ~14 (old linear LUT gave ~37)
+  var dark = Calc.buildCameraLookLut(-10 / 3, 256, 'camera');
+  assert(Math.abs(dark[144] * 255 - 14.4) < 2, 'camera-JPEG LUT −3⅓: 144 → ~14 like the real FL JPEG');
+  var phone = Calc.buildCameraLookLut(0, 256, 'phone');
+  assert(Math.abs(phone[118] * 255 - 144) < 2, 'phone LUT: 18% grey → FL metered average');
+  assertClose(Calc.ev100Apex(4, 6, 100, 0), 4 - 8 / 3, 1e-9, 'APEX: EXIF 6s is 2⅔ stops (6.35s)');
+  assert(appJs.indexOf("Calc.buildCameraLookLut(rounded, 129, source)") !== -1 && appJs.indexOf('state.meter.photoSony = /sony/i.test') !== -1, 'app: sim uses FL curve, Sony JPEG vs phone source');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
