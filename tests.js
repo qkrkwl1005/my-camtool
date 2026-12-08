@@ -1734,15 +1734,19 @@ assert(
   var grey = new Uint8ClampedArray(64 * 4); for (var j = 0; j < grey.length; j += 4) { grey[j] = grey[j + 1] = grey[j + 2] = 118; grey[j + 3] = 255; }
   var sb = Calc.photoExposureStats(black);
   var sg = Calc.photoExposureStats(grey);
-  assert(sb.underStops < -6 && sb.crushedFraction === 1, 'photo stats: near-black photo is ~7 stops under');
+  assert(sb.underStops < -6 && sb.crushedFraction === 1 && sb.p90 < 45, 'photo stats: near-black photo is ~7 stops under, p90 in the toe');
   assert(Math.abs(sg.underStops) < 0.1 && sg.crushedFraction === 0, 'photo stats: mid-grey photo is ~0 stops');
   // Real a7C II ARW (DSC01305): A mode f/8 1/6 ISO 8000, −1 comp, app filter left at 2.8.
   // Camera's own 0-comp meter = EV 1.26 → f/8 ISO 800 ≈ 3.3". Pixels read 1.1 stops below mid-grey.
-  var realAnchor = Math.round((Calc.ev100(8, 1 / 6, 8000, 0) + 2.8) * 10) / 10;
-  var realL = Calc.computeZoneExposureLadder({ anchorEv: realAnchor, spotDeltaEv: -1.1, targetZone: 5, iso: 800, ndStops: 2.8, selectedFNumber: 8 }, gearJson);
+  var realAnchor = Calc.ev100(8, 1 / 6, 8000, 0) + 2.75;
+  var realL = Calc.computeZoneExposureLadder({ anchorEv: realAnchor, spotDeltaEv: -1.1, targetZone: 5, iso: 800, ndStops: 2.75, selectedFNumber: 8 }, gearJson);
   assert(Math.abs(Math.log2(realL.selectedCombo.snappedShutter.sec / 3.3)) < 0.4, 'real ARW: recommendation ≈ camera meter (3.2" vs 3.3"), not 25"');
-  assert(appJs.indexOf('Math.round(ev * 10) / 10);') !== -1, 'EXIF anchor kept to 0.1 EV');
-  assert(appJs.indexOf('ev += ndAtShot') !== -1 && appJs.indexOf('PHOTO_UNDER_LIMIT_STOPS = -4') !== -1 && appJs.indexOf("'측정 불가 · 사진이 약 '") !== -1, 'photo: filter stops in EXIF anchor, too-dark photo rejected');
+  // Cross-filter: reference shot bare (ref 0), target with VND dial 5 (+CPL 1.25) → anchor must not include the target filter
+  var bareAnchor = Calc.ev100(8, 1 / 6, 8000, 0) + 0;
+  var cross = Calc.computeZoneExposureLadder({ anchorEv: bareAnchor, spotDeltaEv: -1.1, targetZone: 5, iso: 800, ndStops: 6.25, selectedFNumber: 8 }, gearJson);
+  assertClose(cross.targetEv100 - 6.25, bareAnchor - 1.1 - 6.25, 1e-9, 'cross-filter: target filter only subtracted once');
+  assert(appJs.indexOf('clampAnchorEv(ev + ndAtShot)') !== -1, 'EXIF anchor = raw ref EV + ref filter, full precision');
+  assert(appJs.indexOf('stats.p50 >= PHOTO_P50_MIN || stats.p90 >= PHOTO_P90_MIN') !== -1 && appJs.indexOf('state.meter.refEv100 + state.meter.refFilterStops') !== -1 && appJs.indexOf("'측정 불가 · 사진이 약 '") !== -1, 'photo: filter stops in EXIF anchor, too-dark photo rejected');
 })();
 
 // 36. v29 — VND dial marks 1.5–5 (H&Y NOVA), total = dial + CPL

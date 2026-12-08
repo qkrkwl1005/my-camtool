@@ -222,7 +222,9 @@
           tripod: !!state.meter.tripod,
           anchorSource: state.meter.anchorSource || 'preset',
           sim: state.meter.sim,
-          phoneTrim: Number(state.meter.phoneTrim) || 0
+          phoneTrim: Number(state.meter.phoneTrim) || 0,
+          refEv100: state.meter.refEv100,
+          refFilterStops: state.meter.refFilterStops
         }
       }));
     } catch (e) {}
@@ -234,7 +236,7 @@
       if (!raw) return;
       var saved = JSON.parse(raw);
       if (saved.setupMode && VALID_MODES.indexOf(saved.setupMode) !== -1) state.setupMode = saved.setupMode;
-      if (typeof saved.cplStops === 'number' && saved.cplStops >= 0.5 && saved.cplStops <= 2.5) state.cplStops = saved.cplStops;
+      if (typeof saved.cplStops === 'number' && saved.cplStops >= 0 && saved.cplStops <= 2.5) state.cplStops = saved.cplStops;
       if (saved.video) Object.assign(state.video, saved.video);
       if (saved.sharp) {
         Object.assign(state.sharp, saved.sharp);
@@ -3111,14 +3113,34 @@
     }
     lastNdOptionsKey = key;
     var html = '<option value="0">없음 (0스톱)</option>' +
-      '<option value="' + state.cplStops + '">CPL만 (약 ' + state.cplStops + '스톱, 확인 필요)</option>';
+      (state.cplStops > 0.05 ? '<option value="' + state.cplStops + '">CPL만 (약 ' + state.cplStops + '스톱, 확인 필요)</option>' : '');
     VND_DIAL_MARKS.forEach(function (d) {
       var t = vndTotalStops(d);
       html += '<option value="' + t + '">VND 다이얼 ' + d + ' + CPL (약 ' + t + '스톱)</option>';
     });
     sel.innerHTML = html;
     sel.value = String(state.meter.ndStops);
+    var refSel = $('meter-ref-nd');
+    if (refSel) refSel.innerHTML = html;
     syncPickerTriggers();
+  }
+  function renderRefFilterRow() {
+    var row = $('meter-ref-filter');
+    if (!row) return;
+    var show = state.meter.anchorSource === 'exif' && typeof state.meter.refEv100 === 'number';
+    row.hidden = !show;
+    if (!show) return;
+    var refSel = $('meter-ref-nd');
+    if (!refSel) return;
+    var want = Number(state.meter.refFilterStops) || 0;
+    var best = null;
+    Array.prototype.forEach.call(refSel.options, function (op) {
+      if (best === null || Math.abs(Number(op.value) - want) < Math.abs(Number(best.value) - want)) best = op;
+    });
+    if (best && refSel.value !== best.value) {
+      refSel.value = best.value;
+      syncPickerTriggers();
+    }
   }
 
   // Metering range of the a7C II is EV -3 to 20; keep the anchor inside a usable span.
@@ -3158,7 +3180,8 @@
   // A badly underexposed photo has crushed shadows: its pixels no longer say how bright the
   // scene was, so its EXIF can't be used as the scene anchor.
   var pendingPhotoCheck = null;
-  var PHOTO_UNDER_LIMIT_STOPS = -4;
+  var PHOTO_P50_MIN = 18; // 8-bit sRGB luma: half the frame crushed …
+  var PHOTO_P90_MIN = 45; // … and even the bright tenth still in the toe → nothing to measure
   function checkPhotoExposure(canvas) {
     var pending = pendingPhotoCheck;
     pendingPhotoCheck = null;
@@ -3173,9 +3196,12 @@
       tctx.drawImage(canvas, 0, 0, t.width, t.height);
       stats = Calc.photoExposureStats(tctx.getImageData(0, 0, t.width, t.height).data);
     } catch (e) {}
-    if (!stats || stats.underStops > PHOTO_UNDER_LIMIT_STOPS) return;
+    // Reject only when nothing in the frame is measurable (90th percentile still in the crushed toe).
+    if (!stats || stats.p50 >= PHOTO_P50_MIN || stats.p90 >= PHOTO_P90_MIN) return;
     state.meter.anchorEv = pending.prevAnchor;
     state.meter.anchorSource = pending.prevSource;
+    state.meter.refEv100 = pending.prevRef;
+    state.meter.refFilterStops = pending.prevRefNd;
     state.meter.photoUnderStops = stats.underStops;
     showToast('이 사진은 약 ' + Math.round(-stats.underStops) + '스톱 이상 어둡게 찍혀서 장면 밝기를 잴 수 없어요 — 적정 노출(A모드) 사진을 넣거나 아래에 카메라 값을 넣어 주세요');
     openMeterAnchorDrawer();
@@ -3232,17 +3258,19 @@
           }
           if (ev > 0) {
             // EXIF holds the camera settings; light lost in a front filter was still in the scene.
+            // Default: the reference was shot with the filter set now; the user can change it (#meter-ref-nd).
             var ndAtShot = Number(state.meter.ndStops) || 0;
-            pendingPhotoCheck = { prevAnchor: state.meter.anchorEv, prevSource: state.meter.anchorSource || 'preset' };
-            ev += ndAtShot;
-            state.meter.anchorEv = clampAnchorEv(Math.round(ev * 10) / 10);
+            pendingPhotoCheck = { prevAnchor: state.meter.anchorEv, prevSource: state.meter.anchorSource || 'preset', prevRef: state.meter.refEv100, prevRefNd: state.meter.refFilterStops };
+            state.meter.refEv100 = ev;
+            state.meter.refFilterStops = ndAtShot;
+            state.meter.anchorEv = clampAnchorEv(ev + ndAtShot);
             state.meter.anchorSource = 'exif';
             if (parsed.exif.iso > 0) {
               state.meter.iso = Calc.snapToStep(parsed.exif.iso, Calc.getIsoStepsForMode('photo', GEAR), 'nearest');
               syncInputValue($('meter-iso'), state.meter.iso);
               syncPickerTriggers();
             }
-            showToast('EXIF 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 자동 보정됨' + (ndAtShot > 0.05 ? ' (필터 ' + ndAtShot.toFixed(1) + '스톱 끼우고 찍은 걸로 계산 — 아니면 필터를 ‘없음’으로 두고 다시 넣어 주세요)' : ''));
+            showToast('EXIF 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 자동 보정됨 · 기준 사진 필터: ' + (ndAtShot > 0.05 ? '지금과 같음(' + ndAtShot.toFixed(2).replace(/0$/, '') + '스톱)' : '없음') + ' — 다르면 아래에서 바꿔 주세요');
           } else {
             showToast('이 사진엔 노출 정보가 없어요 — 아래에서 장면 밝기를 골라 주세요');
             openMeterAnchorDrawer();
@@ -3294,13 +3322,14 @@
     var dialNow = currentVndDial();
     document.querySelectorAll('#meter-filter-chips .chip').forEach(function (c) {
       var v = Number(c.getAttribute('data-mnd'));
-      var isCpl = v > 1.0 && v < 1.5;
+      var isCpl = v > 1.0 && v < 1.5 && state.cplStops > 0.05;
       c.classList.toggle('active', dialNow === null && (isCpl ? Math.abs(state.meter.ndStops - state.cplStops) < 0.06 : Math.abs(v - state.meter.ndStops) < 0.06));
     });
     document.querySelectorAll('#meter-vnd-chips .chip').forEach(function (c) {
       c.classList.toggle('active', dialNow !== null && Math.abs(Number(c.getAttribute('data-vnd')) - dialNow) < 0.01);
     });
     populateMeterNdOptions();
+    renderRefFilterRow();
     var cplValEl = $('meter-cpl-val');
     if (cplValEl) cplValEl.textContent = state.cplStops.toFixed(2);
     document.querySelectorAll('#meter-env-presets .chip').forEach(function (c) {
@@ -3562,6 +3591,17 @@
       if (filterIndoor) lead = '⚠️ 필터가 ' + m.ndStops + '스톱 빛을 깎고 있어요. 이 밝기에선 앞 필터를 ‘없음’으로 빼세요. ' + lead;
       advEl.textContent = lead + ' [' + extra.join(' / ') + ']';
       advEl.classList.toggle('is-alert', !!(filterIndoor || (opt.autoIso && opt.autoIso.stillSlow)));
+      if (m.active === 'photo' && m.anchorSource === 'exif' && !photoTooDark && spot) {
+        if (spot.crushWarn) {
+          advEl.textContent = '⚠️ 탭한 지점이 사진에서 까맣게 뭉개져 있어 밝기를 잴 수 없어요. 더 밝은 곳(회색·피부·벽)을 탭해 주세요.';
+          advEl.classList.add('is-alert');
+          if (headEl) headEl.textContent = '측정 불가 지점 · 더 밝은 곳을 탭';
+          lastMeterRecommendation = null;
+        } else if (spot.deltaEv < -2.5 || spot.deltaEv > 1.5 || spot.clipWarn) {
+          advEl.textContent = '⚠️ 이 지점은 사진의 ' + (spot.deltaEv < 0 ? '암부' : '밝은') + ' 끝이라 카메라 톤 커브 때문에 0.5스톱 이상 틀릴 수 있어요. 중간 밝기 지점을 탭하면 더 정확해요. ' + advEl.textContent;
+          advEl.classList.add('is-alert');
+        }
+      }
       if (photoTooDark) {
         advEl.textContent = '⚠️ 까맣게 뭉개진 사진은 장면이 얼마나 밝았는지 알 수 없어요. 같은 장면을 카메라 A모드(적정 노출)로 찍은 사진을 넣거나, 아래 보정 칸에 그때 카메라 값(f·셔터·ISO)을 넣어 주세요.';
         advEl.classList.add('is-alert');
@@ -3943,6 +3983,17 @@
       });
     }
 
+    var refNd = $('meter-ref-nd');
+    if (refNd) refNd.addEventListener('change', function () {
+      if (typeof state.meter.refEv100 !== 'number') return;
+      state.meter.refFilterStops = Number(refNd.value) || 0;
+      state.meter.anchorEv = clampAnchorEv(state.meter.refEv100 + state.meter.refFilterStops);
+      saveAppState();
+      syncPickerTriggers();
+      renderMeterView();
+      showToast('기준 사진 필터 ' + (state.meter.refFilterStops > 0 ? state.meter.refFilterStops + '스톱' : '없음') + ' → 장면 EV ' + state.meter.anchorEv.toFixed(1));
+    });
+
     var vndChips = $('meter-vnd-chips');
     if (vndChips) {
       vndChips.addEventListener('click', function (e) {
@@ -3975,7 +4026,7 @@
     if (cplMinus) cplMinus.addEventListener('click', function () {
       var dialM = currentVndDial();
       var wasCplM = Math.abs(state.meter.ndStops - state.cplStops) < 0.06;
-      state.cplStops = Math.max(0.8, Math.round((state.cplStops - 0.05) * 100) / 100);
+      state.cplStops = Math.max(0, Math.round((state.cplStops - 0.05) * 100) / 100);
       if (dialM !== null) state.meter.ndStops = vndTotalStops(dialM);
       else if (wasCplM) state.meter.ndStops = state.cplStops;
       renderMeterView();

@@ -4598,15 +4598,19 @@
     var n = 0;
     var sum = 0;
     var crushed = 0;
+    var lumas = [];
     for (var i = 0; i + 3 < rgba.length; i += 4) {
       var y = 0.2126 * srgbToLinear01(rgba[i] / 255) + 0.7152 * srgbToLinear01(rgba[i + 1] / 255) + 0.0722 * srgbToLinear01(rgba[i + 2] / 255);
       sum += y;
       if (rgba[i] < 10 && rgba[i + 1] < 10 && rgba[i + 2] < 10) crushed++;
+      lumas.push(0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2]);
       n++;
     }
     if (!n) return null;
     var mean = sum / n;
-    return { meanYLin: mean, underStops: log2(Math.max(mean, 1e-5) / 0.18), crushedFraction: crushed / n };
+    lumas.sort(function (a, b) { return a - b; });
+    var pct = function (q) { return lumas[Math.min(n - 1, Math.floor(q * n))]; };
+    return { meanYLin: mean, underStops: log2(Math.max(mean, 1e-5) / 0.18), crushedFraction: crushed / n, p50: pct(0.5), p90: pct(0.9) };
   }
 
   function lutClipFraction(offsetStops, histogram256) {

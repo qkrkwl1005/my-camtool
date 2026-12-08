@@ -423,6 +423,11 @@
                 <span id="meter-anchor-warn-text">추정값이에요 — 카메라 값으로 보정하세요.</span>
                 <button type="button" class="chip" id="btn-meter-anchor-fix">카메라 값으로 보정</button>
               </div>
+              <div class="meter-ref-filter" id="meter-ref-filter" hidden>
+                <span>기준 사진 찍을 때 필터</span>
+                <select id="meter-ref-nd" class="sr-select" aria-hidden="true" tabindex="-1"></select>
+                <button type="button" class="picker-trigger" data-picker-for="meter-ref-nd" data-picker-title="기준 사진 찍을 때 필터" data-picker-layout="list"><span class="picker-val">없음</span><svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+              </div>
               <div class="meter-sub" id="meter-sub">최적 컬러 노출 · 다중 측광</div>
             <div class="meter-advice" id="meter-advice">화면을 탭해 측광할 지점을 고르세요.</div>
           </div>
