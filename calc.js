@@ -4592,6 +4592,23 @@
     }
     return out;
   }
+  // Mean scene-linear luminance of an sRGB RGBA buffer, in stops relative to mid-grey (0.18),
+  // and the share of pixels crushed to near-black. Used to reject underexposed reference photos.
+  function photoExposureStats(rgba) {
+    var n = 0;
+    var sum = 0;
+    var crushed = 0;
+    for (var i = 0; i + 3 < rgba.length; i += 4) {
+      var y = 0.2126 * srgbToLinear01(rgba[i] / 255) + 0.7152 * srgbToLinear01(rgba[i + 1] / 255) + 0.0722 * srgbToLinear01(rgba[i + 2] / 255);
+      sum += y;
+      if (rgba[i] < 10 && rgba[i + 1] < 10 && rgba[i + 2] < 10) crushed++;
+      n++;
+    }
+    if (!n) return null;
+    var mean = sum / n;
+    return { meanYLin: mean, underStops: log2(Math.max(mean, 1e-5) / 0.18), crushedFraction: crushed / n };
+  }
+
   function lutClipFraction(offsetStops, histogram256) {
     // Share of pixels that would clip to white after re-exposure (for the simulated zebra/histogram)
     if (!histogram256 || !histogram256.length) return 0;
@@ -4687,6 +4704,7 @@
     cameraToneCurve: cameraToneCurve,
     buildExposureLut: buildExposureLut,
     lutClipFraction: lutClipFraction,
+    photoExposureStats: photoExposureStats,
     LONG_EXPOSURE_TARGETS: LONG_EXPOSURE_TARGETS,
     solveLongExposure: solveLongExposure,
     MENU_PATHS: MENU_PATHS,

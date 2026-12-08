@@ -3111,8 +3111,35 @@
     }, 350);
   }
 
+  // A badly underexposed photo has crushed shadows: its pixels no longer say how bright the
+  // scene was, so its EXIF can't be used as the scene anchor.
+  var pendingPhotoCheck = null;
+  var PHOTO_UNDER_LIMIT_STOPS = -4;
+  function checkPhotoExposure(canvas) {
+    var pending = pendingPhotoCheck;
+    pendingPhotoCheck = null;
+    state.meter.photoUnderStops = null;
+    if (!pending || !canvas || !canvas.width) return;
+    var stats = null;
+    try {
+      var t = document.createElement('canvas');
+      t.width = 64;
+      t.height = Math.max(16, Math.round(64 * canvas.height / canvas.width));
+      var tctx = t.getContext('2d');
+      tctx.drawImage(canvas, 0, 0, t.width, t.height);
+      stats = Calc.photoExposureStats(tctx.getImageData(0, 0, t.width, t.height).data);
+    } catch (e) {}
+    if (!stats || stats.underStops > PHOTO_UNDER_LIMIT_STOPS) return;
+    state.meter.anchorEv = pending.prevAnchor;
+    state.meter.anchorSource = pending.prevSource;
+    state.meter.photoUnderStops = stats.underStops;
+    showToast('이 사진은 약 ' + Math.round(-stats.underStops) + '스톱 이상 어둡게 찍혀서 장면 밝기를 잴 수 없어요 — 적정 노출(A모드) 사진을 넣거나 아래에 카메라 값을 넣어 주세요');
+    openMeterAnchorDrawer();
+  }
+
   function loadMeterPhotoFile(file) {
     if (!file) return;
+    pendingPhotoCheck = null;
     stopMeterCamera();
     var drawPhotoUrl = function (imgUrl, revokeAfter) {
       var img = new Image();
@@ -3136,6 +3163,7 @@
         state.meter.normY = 0.5;
         state.meter.sourceNorm = { srcX: 0.5, srcY: 0.5 };
         state.meter.spotA = null;
+        checkPhotoExposure(freeze);
         renderMeterView();
         sampleMeterNow();
       };
@@ -3159,6 +3187,10 @@
             ev = Calc.ev100(parsed.exif.fNumber, parsed.exif.shutterSec, parsed.exif.iso, 0);
           }
           if (ev > 0) {
+            // EXIF holds the camera settings; light lost in a front filter was still in the scene.
+            var ndAtShot = Number(state.meter.ndStops) || 0;
+            pendingPhotoCheck = { prevAnchor: state.meter.anchorEv, prevSource: state.meter.anchorSource || 'preset' };
+            ev += ndAtShot;
             state.meter.anchorEv = clampAnchorEv(Math.round(ev * 2) / 2);
             state.meter.anchorSource = 'exif';
             if (parsed.exif.iso > 0) {
@@ -3166,7 +3198,7 @@
               syncInputValue($('meter-iso'), state.meter.iso);
               syncPickerTriggers();
             }
-            showToast('EXIF 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 자동 보정됨');
+            showToast('EXIF 기준 EV ' + state.meter.anchorEv.toFixed(1) + ' 자동 보정됨' + (ndAtShot > 0.05 ? ' (필터 ' + ndAtShot.toFixed(1) + '스톱 끼우고 찍은 걸로 계산 — 아니면 필터를 ‘없음’으로 두고 다시 넣어 주세요)' : ''));
           } else {
             showToast('이 사진엔 노출 정보가 없어요 — 아래에서 장면 밝기를 골라 주세요');
             openMeterAnchorDrawer();
@@ -3447,6 +3479,12 @@
         headEl.textContent = '존 ' + spot.exactZone.toFixed(1) + ' · ' + sel.fLabel + ' · ' + sel.shutterLabel + ' · ISO ' + opt.ladder.iso;
       }
     }
+    var photoTooDark = m.active === 'photo' && typeof m.photoUnderStops === 'number';
+    if (photoTooDark) {
+      lastMeterRecommendation = null;
+      if (headEl) headEl.textContent = '측정 불가 · 사진이 약 ' + Math.round(-m.photoUnderStops) + '스톱 어둡게 찍힘';
+      if (readout) readout.classList.add('is-err');
+    }
     var anchorWarn = $('meter-anchor-warn');
     if (anchorWarn) {
       var guessed = (m.anchorSource || 'preset') === 'preset';
@@ -3475,6 +3513,10 @@
       if (filterIndoor) lead = '⚠️ 필터가 ' + m.ndStops + '스톱 빛을 깎고 있어요. 이 밝기에선 앞 필터를 ‘없음’으로 빼세요. ' + lead;
       advEl.textContent = lead + ' [' + extra.join(' / ') + ']';
       advEl.classList.toggle('is-alert', !!(filterIndoor || (opt.autoIso && opt.autoIso.stillSlow)));
+      if (photoTooDark) {
+        advEl.textContent = '⚠️ 까맣게 뭉개진 사진은 장면이 얼마나 밝았는지 알 수 없어요. 같은 장면을 카메라 A모드(적정 노출)로 찍은 사진을 넣거나, 아래 보정 칸에 그때 카메라 값(f·셔터·ISO)을 넣어 주세요.';
+        advEl.classList.add('is-alert');
+      }
     }
 
     var scaleEl = $('meter-zone-scale');

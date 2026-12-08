@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v28'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
+assert(swJs.indexOf("'my-camtool-v29'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1726,6 +1726,17 @@ assert(
   assert(appJs.indexOf('url(#cam-sim-filter)') !== -1 && appJs.indexOf('simRes.offsetStops + phoneTrim') !== -1, 'sim: preview uses LUT plus per-phone trim');
   assert(indexHtml.indexOf('id="btn-meter-trim-plus"') !== -1 && appJs.indexOf('phoneTrim: Number(state.meter.phoneTrim)') !== -1, 'sim: per-phone trim UI and persistence');
   assert(appJs.indexOf("exposureMode.indexOf('manual')") !== -1 && indexHtml.indexOf('id="btn-meter-expo-lock"') !== -1, 'sim: exposure lock probe');
+})();
+
+// 35. v29 — EXIF photo anchor: filter stops added; crushed (badly underexposed) photos rejected
+(function () {
+  var black = new Uint8ClampedArray(64 * 4); for (var i = 0; i < black.length; i += 4) { black[i] = black[i + 1] = black[i + 2] = 3; black[i + 3] = 255; }
+  var grey = new Uint8ClampedArray(64 * 4); for (var j = 0; j < grey.length; j += 4) { grey[j] = grey[j + 1] = grey[j + 2] = 118; grey[j + 3] = 255; }
+  var sb = Calc.photoExposureStats(black);
+  var sg = Calc.photoExposureStats(grey);
+  assert(sb.underStops < -6 && sb.crushedFraction === 1, 'photo stats: near-black photo is ~7 stops under');
+  assert(Math.abs(sg.underStops) < 0.1 && sg.crushedFraction === 0, 'photo stats: mid-grey photo is ~0 stops');
+  assert(appJs.indexOf('ev += ndAtShot') !== -1 && appJs.indexOf('PHOTO_UNDER_LIMIT_STOPS = -4') !== -1 && appJs.indexOf("'측정 불가 · 사진이 약 '") !== -1, 'photo: filter stops in EXIF anchor, too-dark photo rejected');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
