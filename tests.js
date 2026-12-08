@@ -490,7 +490,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v32'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
+assert(swJs.indexOf("'my-camtool-v32'") !== -1, 'sw.js bumps cache version to my-camtool-v32');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearCpl125);
@@ -1799,7 +1799,7 @@ assert(
   var card = i === -1 ? '' : indexHtml.slice(i, indexHtml.indexOf('</details>', i));
   assert(card.indexOf('ISO 100') !== -1 && card.indexOf('f/4~f/5.6') !== -1 && card.indexOf('f/11부터') !== -1, 'tips: sharpest ISO and apertures for a7C II + 35-100');
   assert(Calc.diffractionLimitFNumber(gearJson) === 11, 'tips: f/11 diffraction note matches the app limit');
-  assert(card.indexOf('제브라 100+') !== -1 && card.indexOf('목표 존 7') !== -1 && card.indexOf('DRO') !== -1 && card.indexOf('S-Log3') !== -1, 'tips: exposure, sky, DRO and S-Log3 guidance');
+  assert(card.indexOf('제브라 100+') !== -1 && card.indexOf('목표 존 7') !== -1 && card.indexOf('DRO') !== -1 && card.indexOf('S-Log3') !== -1 && card.indexOf('1/(2×초점거리)') !== -1 && card.indexOf('조리개를 f/2.8~f/4로 열기') !== -1, 'tips: exposure, sky, DRO, S-Log3, handheld 2× rule, low-light video order');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
