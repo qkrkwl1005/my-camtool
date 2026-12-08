@@ -483,7 +483,7 @@ assert(
   appJs.indexOf("profile: 'slog3'") !== -1 && appJs.indexOf('GEAR.filter') !== -1,
   'app.js defaults to slog3 and reads GEAR.filter'
 );
-assert(swJs.indexOf("'my-camtool-v28'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
+assert(swJs.indexOf("'my-camtool-v29'") !== -1, 'sw.js bumps cache version to my-camtool-v26');
 
 // 22. Opus 최종 검토 #1 & #3 — S-Cinetone dialStops, stopDownDialStops, and displayed-value round-trip
 var resCloudyEx = Calc.solveVideoNd({ fps: 24, fNumber: 2.8, sceneEv: 13.5, profile: 'slog3' }, gearJson);
@@ -1726,6 +1726,12 @@ assert(
   assert(appJs.indexOf('url(#cam-sim-filter)') !== -1 && appJs.indexOf('simRes.offsetStops + phoneTrim') !== -1, 'sim: preview uses LUT plus per-phone trim');
   assert(indexHtml.indexOf('id="btn-meter-trim-plus"') !== -1 && appJs.indexOf('phoneTrim: Number(state.meter.phoneTrim)') !== -1, 'sim: per-phone trim UI and persistence');
   assert(appJs.indexOf("exposureMode.indexOf('manual')") !== -1 && indexHtml.indexOf('id="btn-meter-expo-lock"') !== -1, 'sim: exposure lock probe');
+})();
+
+// 35. v29 — iPhone photo drawn black: detect blank canvas, fall back to ImageBitmap decode
+(function () {
+  assert(appJs.indexOf('function isCanvasBlank') !== -1 && appJs.indexOf('createImageBitmap(blob, opts)') !== -1 && appJs.indexOf("resizeWidth: freeze.width") !== -1, 'photo: blank-draw detection + ImageBitmap fallback');
+  assert(appJs.indexOf('drawPhotoUrl(URL.createObjectURL(file), true, file)') !== -1, 'photo: original blob passed for fallback decode');
 })();
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed');
