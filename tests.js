@@ -1736,6 +1736,12 @@ assert(
   var sg = Calc.photoExposureStats(grey);
   assert(sb.underStops < -6 && sb.crushedFraction === 1, 'photo stats: near-black photo is ~7 stops under');
   assert(Math.abs(sg.underStops) < 0.1 && sg.crushedFraction === 0, 'photo stats: mid-grey photo is ~0 stops');
+  // Real a7C II ARW (DSC01305): A mode f/8 1/6 ISO 8000, −1 comp, app filter left at 2.8.
+  // Camera's own 0-comp meter = EV 1.26 → f/8 ISO 800 ≈ 3.3". Pixels read 1.1 stops below mid-grey.
+  var realAnchor = Math.round((Calc.ev100(8, 1 / 6, 8000, 0) + 2.8) * 10) / 10;
+  var realL = Calc.computeZoneExposureLadder({ anchorEv: realAnchor, spotDeltaEv: -1.1, targetZone: 5, iso: 800, ndStops: 2.8, selectedFNumber: 8 }, gearJson);
+  assert(Math.abs(Math.log2(realL.selectedCombo.snappedShutter.sec / 3.3)) < 0.4, 'real ARW: recommendation ≈ camera meter (3.2" vs 3.3"), not 25"');
+  assert(appJs.indexOf('Math.round(ev * 10) / 10);') !== -1, 'EXIF anchor kept to 0.1 EV');
   assert(appJs.indexOf('ev += ndAtShot') !== -1 && appJs.indexOf('PHOTO_UNDER_LIMIT_STOPS = -4') !== -1 && appJs.indexOf("'측정 불가 · 사진이 약 '") !== -1, 'photo: filter stops in EXIF anchor, too-dark photo rejected');
 })();
 

@@ -3191,7 +3191,7 @@
             var ndAtShot = Number(state.meter.ndStops) || 0;
             pendingPhotoCheck = { prevAnchor: state.meter.anchorEv, prevSource: state.meter.anchorSource || 'preset' };
             ev += ndAtShot;
-            state.meter.anchorEv = clampAnchorEv(Math.round(ev * 2) / 2);
+            state.meter.anchorEv = clampAnchorEv(Math.round(ev * 10) / 10);
             state.meter.anchorSource = 'exif';
             if (parsed.exif.iso > 0) {
               state.meter.iso = Calc.snapToStep(parsed.exif.iso, Calc.getIsoStepsForMode('photo', GEAR), 'nearest');
